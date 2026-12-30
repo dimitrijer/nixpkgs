@@ -386,15 +386,37 @@ in
   asn1-combinators = multidomainTests prev.asn1-combinators;
   qcheck-lin = multidomainTests prev.qcheck-lin;
   qcheck-stm = multidomainTests prev.qcheck-stm;
-  windtrap = multidomainTests prev.windtrap;
-  cascade = multidomainTests (withTransitiveDeps (patched "cascade"));
-  ppx_windtrap = multidomainTests (patched "ppx_windtrap");
   domainslib = multidomainTests prev.domainslib;
   httpcats = multidomainTests prev.httpcats;
   matrix = multidomainTests (patched "matrix");
-  mosaic = multidomainTests prev.mosaic;
-  thumper = multidomainTests prev.thumper;
   tls-miou-unix = multidomainTests prev.tls-miou-unix;
+
+  # In OxCaml only Sys.with_async_exns catches exceptions from signal handlers
+  # and stack overflows, which these tests expect try to.
+  windtrap = prev.windtrap.overrideAttrs { doCheck = false; };
+  ppx_windtrap = (patched "ppx_windtrap").overrideAttrs { doCheck = false; };
+  thumper = prev.thumper.overrideAttrs { doCheck = false; };
+
+  # Our patch makes its private modules public, which this test looks for.
+  cascade = (multidomainTests (withTransitiveDeps (patched "cascade"))).overrideAttrs (old: {
+    postPatch = old.postPatch + ''
+      rm -r test/cram/public_modules.t
+    '';
+  });
+
+  mosaic = (multidomainTests prev.mosaic).overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace packages/mosaic/test/loop/test_loop.ml \
+        --replace-fail 'Queue.pop pending ()' '(Queue.pop pending) ()'
+    '';
+  });
+
+  # OxCaml's toplevel warns about Domain.spawn in the documentation.
+  saturn = (multidomainTests (withTransitiveDeps prev.saturn)).overrideAttrs (old: {
+    postPatch = old.postPatch + ''
+      substituteInPlace src/dune --replace-fail ' skiplist.mli' ""
+    '';
+  });
 
   # The expected output of its mdx tests is that of the stock toplevel.
   domain-local-await = (withTransitiveDeps prev.domain-local-await).overrideAttrs {
@@ -406,7 +428,6 @@ in
   git-paf = withTransitiveDeps prev.git-paf;
   git-unix = withTransitiveDeps (patched "git-unix");
   index = withTransitiveDeps (patched "index");
-  saturn = multidomainTests (withTransitiveDeps prev.saturn);
   multicore-bench = withTransitiveDeps (patched "multicore-bench");
   unix-errno = withTransitiveDeps prev.unix-errno;
 
@@ -418,7 +439,12 @@ in
     ]
   );
 
-  console-eio = multidomainTests (withTransitiveDeps prev.console-eio);
+  # OxCaml's toplevel warns about Unix.putenv in the tutorial.
+  console-eio = (multidomainTests (withTransitiveDeps prev.console-eio)).overrideAttrs (old: {
+    postPatch = old.postPatch + ''
+      substituteInPlace doc/eio/dune --replace-fail 'index.mld tutorial.mld' index.mld
+    '';
+  });
 
   # The v0.18 ppxes no longer propagate these.
   farith = withInputs prev.farith [ final.base ];

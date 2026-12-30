@@ -11,10 +11,13 @@ a number of libraries. Most of the scope builds, but these are known not to:
   `melange-json` and `reason-react` need `melange`;
 - `earlybird`: it reads the compiler's type descriptions and runtime tags, both
   of which OxCaml changes;
-- `kapla`: its build spawns a domain, which needs an OxCaml with multidomain;
+- `kapla`: its build spawns a domain (see below);
 - the `ocamlformat_*` versions other than OxCaml's own fork.
 
-Tests that spawn domains only run with such an OxCaml too (`multidomainTests`).
+Like upstream, `oxcaml` is built without support for multiple domains by
+default. `oxcaml.override { multidomain = true; }`, in an overlay, enables it.
+The scope then also builds `kapla` and runs the tests that spawn domains
+(`multidomainTests`).
 
 The scope is not `recurseIntoAttrs`, so these packages are not in the binary
 cache.
