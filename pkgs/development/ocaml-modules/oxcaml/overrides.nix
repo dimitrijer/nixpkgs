@@ -102,6 +102,35 @@ let
       '';
     });
 
+  # ppx_inline_test and ppx_expect reject let%test_module in favour of
+  # module%test.
+  allowLetTestModule =
+    pkg:
+    pkg.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        find . \( -name dune -o -name dune.drom \) -exec sed -z -i -E \
+          's/\(pps([^()]*\b(ppx_inline_test|ppx_expect|ppx_jane)\b)/(pps -inline-test-allow-let-test-module\1/g' {} +
+      '';
+    });
+
+  # OxCaml needs the .cmi files of transitive dependencies too.
+  withTransitiveDeps =
+    pkg:
+    pkg.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        sed -i '/(implicit_transitive_deps false)/d' dune-project
+      '';
+    });
+
+  withInputs =
+    pkg: inputs:
+    pkg.overrideAttrs (old: {
+      propagatedBuildInputs = (old.propagatedBuildInputs or [ ]) ++ inputs;
+    });
+
+  # Tests that spawn domains need an OxCaml built with multidomain.
+  multidomainTests = pkg: pkg.overrideAttrs { doCheck = final.ocaml.multidomain or false; };
+
   merlinSrc = oxcamlSubtree {
     rev = "c4aac9393f6763c9697206a972e112eb89bcc244"; # 5.4.0-ox9
     dir = "external/merlin";
@@ -310,6 +339,9 @@ in
     ];
   });
 
+  cohttp = withoutForbiddenBase prev.cohttp;
+  http = withoutForbiddenBase prev.http;
+
   utop = prev.utop.overrideAttrs {
     version = "2.17.0+ox";
     src = fetchFromGitHub {
@@ -320,10 +352,77 @@ in
     };
   };
 
-  # The group-domains test needs an OxCaml built with multidomain.
-  alcotest = prev.alcotest.overrideAttrs {
-    doCheck = final.ocaml.multidomain or false;
+  alcotest = multidomainTests prev.alcotest;
+  asn1-combinators = multidomainTests prev.asn1-combinators;
+  qcheck-lin = multidomainTests prev.qcheck-lin;
+  qcheck-stm = multidomainTests prev.qcheck-stm;
+  windtrap = multidomainTests prev.windtrap;
+  domainslib = multidomainTests prev.domainslib;
+  httpcats = multidomainTests prev.httpcats;
+  mosaic = multidomainTests prev.mosaic;
+  thumper = multidomainTests prev.thumper;
+  tls-miou-unix = multidomainTests prev.tls-miou-unix;
+
+  # The expected output of its mdx tests is that of the stock toplevel.
+  domain-local-await = (withTransitiveDeps prev.domain-local-await).overrideAttrs {
+    doCheck = false;
   };
+  git = withTransitiveDeps prev.git;
+  git-mirage = withTransitiveDeps prev.git-mirage;
+  git-paf = withTransitiveDeps prev.git-paf;
+  saturn = multidomainTests (withTransitiveDeps prev.saturn);
+  unix-errno = withTransitiveDeps prev.unix-errno;
+
+  # Its libraries link these, but nixpkgs only has them as test inputs.
+  console = multidomainTests (
+    withInputs (withTransitiveDeps prev.console) [
+      final.cmdliner
+      final.logs
+    ]
+  );
+
+  console-eio = multidomainTests (withTransitiveDeps prev.console-eio);
+
+  # The v0.18 ppxes no longer propagate these.
+  farith = withInputs prev.farith [ final.base ];
+  otfed = withInputs prev.otfed [ final.stdio ];
+  ppx_cold = withInputs prev.ppx_cold [ final.base ];
+
+  # The last version for js_of_ocaml < 6.5.0.
+  brr = prev.brr.overrideAttrs (
+    finalAttrs: old: {
+      version = "0.0.9";
+      src = fetchurl {
+        url = "https://erratique.ch/software/brr/releases/brr-${finalAttrs.version}.tbz";
+        hash = "sha256-Zuh+DRpGxB8DxrLnLyf8Ok+YJDQwWiaI59HlZKdD4Jk=";
+      };
+      meta = old.meta // {
+        broken = false;
+      };
+    }
+  );
+
+  drom = allowLetTestModule prev.drom;
+  ez_cmdliner = allowLetTestModule prev.ez_cmdliner;
+  ez_opam_file = allowLetTestModule prev.ez_opam_file;
+  ez_subst = allowLetTestModule prev.ez_subst;
+  kdl = allowLetTestModule prev.kdl;
+  ocplib_stuff = allowLetTestModule prev.ocplib_stuff;
+  patricia-tree = allowLetTestModule prev.patricia-tree;
+
+  # Its build runs the program, which spawns a domain.
+  kapla = prev.kapla.overrideAttrs (old: {
+    meta = old.meta // {
+      broken = !(final.ocaml.multidomain or false);
+    };
+  });
+
+  # The expected output of these is that of the stock toplevel.
+  eio = prev.eio.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      rm lib_eio/tests/{semaphore,trace}.md
+    '';
+  });
 
   # Not in the v0.18~preview.133.03 set; this is the last preview to have it.
   async_smtp = prev.async_smtp.overrideAttrs {
@@ -357,6 +456,71 @@ in
       cryptokit
     ];
   };
+
+  # The last commit before upstream's LLVM backend, for its move to OxCaml.
+  magic-trace = prev.magic-trace.overrideAttrs (old: {
+    version = "1.2.4-unstable-2026-02-04";
+    src = fetchFromGitHub {
+      owner = "janestreet";
+      repo = "magic-trace";
+      rev = "00df4bbe92d943e242496b12024ae8185fda459c";
+      hash = "sha256-ywWtx4eRyib0wEVp1BCBtqiH/ja40KtHTcmVZiCZ7Bc=";
+    };
+    # The bundled copy predates v0.18.
+    postPatch = (old.postPatch or "") + ''
+      rm -r vendor/fzf
+    '';
+    buildInputs = old.buildInputs ++ [
+      final.expect_test_helpers_core
+      final.ocaml_intrinsics
+    ];
+  });
+
+  # mldoc has angstrom export unsafe_lookahead, but its patch does so inside
+  # OxCaml's [%%template:] block, which would need a portable version of it.
+  mldoc = prev.mldoc.override {
+    angstrom = final.angstrom.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        sed -i -e '/^val unsafe_lookahead/d' lib/angstrom.mli
+        substituteInPlace lib/angstrom.mli \
+          --replace-fail 'type bigstring = Bigstringaf.t' \
+            "type bigstring = Bigstringaf.t
+        val unsafe_lookahead : 'a t -> 'a t"
+      '';
+    });
+  };
+
+  # OxCaml runs [@@noalloc] externals on its own stack, which R rejects.
+  ocaml-r = prev.ocaml-r.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace lib/OCamlR.ml --replace-fail ' [@@noalloc]' ""
+    '';
+  });
+
+  # One of the build steps runs a test that spawns domains.
+  z3 = prev.z3.override (old: {
+    z3 = old.z3.overrideAttrs (o: {
+      postPatch =
+        (o.postPatch or "")
+        + lib.optionalString (!(final.ocaml.multidomain or false)) ''
+          substituteInPlace src/api/ml/CMakeLists.txt \
+            --replace-fail 'if (OCAML_VERSION VERSION_GREATER_EQUAL "5.0")' 'if (FALSE)'
+        '';
+    });
+  });
+
+  # OxCaml records packs in bytecode and interfaces too.
+  oxenstored = prev.oxenstored.override (old: {
+    xen = old.xen.overrideAttrs (o: {
+      postPatch = (o.postPatch or "") + ''
+        echo 'OCAMLCFLAGS += -for-pack Xenbus' >> tools/ocaml/libs/xb/Makefile
+        echo 'OCAMLCFLAGS += -for-pack Xenstore' >> tools/ocaml/libs/xs/Makefile
+      '';
+    });
+  });
+
+  # The cram tests list the compiler's outputs, and OxCaml also writes .cms.
+  hxd = prev.hxd.overrideAttrs { doCheck = false; };
 
   js_of_ocaml-lwt = withJsooRoot prev.js_of_ocaml-lwt;
   js_of_ocaml-ppx_deriving_json = withJsooRoot prev.js_of_ocaml-ppx_deriving_json;
