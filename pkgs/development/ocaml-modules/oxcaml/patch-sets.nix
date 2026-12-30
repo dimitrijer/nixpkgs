@@ -372,4 +372,40 @@
       "bigarray.patch"
     ];
   };
+  lwt_ppx = {
+    dir = "lwt_ppx/lwt_ppx.6.0.0+ox1";
+    patches = [
+      "diff.patch"
+    ];
+  };
+  extlib = {
+    dir = "extlib/extlib.1.8.0+ox";
+    patches = [
+      "oxcaml.patch"
+    ];
+  };
+  opam_core = {
+    dir = "opam-core/opam-core.2.5.1+ox";
+    patches = [
+      "oxcaml.patch"
+    ];
+  };
+  otoml = {
+    dir = "otoml/otoml.1.0.5+ox";
+    patches = [
+      "otoml-0.patch"
+    ];
+  };
+  mdx = {
+    dir = "mdx/mdx.2.6.0+ox";
+    patches = [
+      "mdx-oxcaml-5.4.patch"
+    ];
+  };
+  merlin_lib = {
+    dir = "merlin-lib/merlin-lib.5.6.1-504+ox";
+    patches = [
+      "merlin-minus39-standalone.patch"
+    ];
+  };
 }

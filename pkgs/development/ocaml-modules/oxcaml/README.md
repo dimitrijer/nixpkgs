@@ -2,14 +2,15 @@
 
 `oxcamlPackages` is a `mkOcamlPackages` scope built against
 [OxCaml](https://oxcaml.org). OxCaml's mode system and extended Parsetree break
-a number of libraries, so only these packages are known to build:
+a number of libraries. These packages are known to build:
 
 - the Jane Street set in `../janestreet/0.18-oxcaml.nix`, up to `bonsai`,
   `bonsai_term` and `bonsai_web`;
-- every package defined in `./overrides.nix`, plus `dune_3`.
+- most packages defined in `./overrides.nix`. The others depend on packages that
+  do not support OxCaml yet.
 
 The scope is not `recurseIntoAttrs`, so these packages are not in the binary
-cache. `merlin` does not build: OxCaml needs its own.
+cache.
 
 ## Patches
 

@@ -2503,6 +2503,7 @@ rec {
       inherit (pkgs)
         bash
         fetchFromGitHub
+        fetchurl
         nodejs
         openssl
         zstd
