@@ -1,0 +1,249 @@
+--- a/src/ppx/instrument.ml
++++ b/src/ppx/instrument.ml
+@@ -503,10 +503,11 @@ struct
+         |> List.map (fun (location_trace, p'') ->
+           (location_trace, Pat.variant ~loc ~attrs c (Some p'')))
+ 
+-      | Ppat_constraint (p', t) ->
++      | Ppat_constraint (p', t, modes) ->
+         recur ~enclosing_loc p'
+         |> List.map (fun (location_trace, p'') ->
+-          (location_trace, Pat.constraint_ ~loc ~attrs p'' t))
++          (location_trace,
++          Pat.mk ~loc ~attrs (Ppat_constraint (p'', t, modes))))
+ 
+       | Ppat_lazy p' ->
+         recur ~enclosing_loc p'
+@@ -554,12 +555,15 @@ struct
+          This is typical of "and-patterns", i.e. those that match various
+          product types (those that carry multiple pieces of data
+          simultaneously). *)
+-      | Ppat_tuple ps ->
++      | Ppat_tuple (ps, closed) ->
++        let labels, ps = List.split ps in
+         ps
+         |> List.map (recur ~enclosing_loc)
+         |> all_combinations
+         |> List.map (fun (location_trace, ps') ->
+-          (location_trace, Pat.tuple ~loc ~attrs ps'))
++          (location_trace,
++          Pat.mk ~loc ~attrs
++            (Ppat_tuple (List.combine labels ps', closed))))
+ 
+       | Ppat_record (entries, closed) ->
+         let labels, ps = List.split entries in
+@@ -570,12 +574,12 @@ struct
+           (location_trace,
+             Pat.record ~loc ~attrs (List.combine labels ps') closed))
+ 
+-      | Ppat_array ps ->
++      | Ppat_array (mutable_, ps) ->
+         ps
+         |> List.map (recur ~enclosing_loc)
+         |> all_combinations
+         |> List.map (fun (location_trace, ps') ->
+-          location_trace, Pat.array ~loc ~attrs ps')
++          location_trace, Pat.mk ~loc ~attrs (Ppat_array (mutable_, ps')))
+ 
+       (* For or-patterns, recur into each branch. Then, concatenate the
+           resulting case lists. Don't reassemble an or-pattern. *)
+@@ -584,6 +588,10 @@ struct
+         let ps_2 = recur ~enclosing_loc:p_2.ppat_loc p_2 in
+         ps_1 @ ps_2
+ 
++      (* OxCaml's unboxed patterns: left as they are. *)
++      | _ ->
++        [([enclosing_loc], p)]
++
+     (* Performs the Cartesian product operation described at [Ppat_tuple] above,
+        concatenating location traces along the way.
+ 
+@@ -622,8 +630,8 @@ struct
+     | Ppat_exception _ ->
+       None, Some p
+ 
+-    | Ppat_constraint (p', t) ->
+-      let reassemble p' = {p with ppat_desc = Ppat_constraint (p', t)} in
++    | Ppat_constraint (p', t, modes) ->
++      let reassemble p' = {p with ppat_desc = Ppat_constraint (p', t, modes)} in
+       let p_value, p_exception = partition_exceptions p' in
+       Option.map reassemble p_value, Option.map reassemble p_exception
+ 
+@@ -656,9 +664,9 @@ struct
+       {p with ppat_desc =
+         Ppat_or (alias_exceptions loc p_1, alias_exceptions loc p_2)}
+ 
+-    | Ppat_constraint (p', t) ->
++    | Ppat_constraint (p', t, modes) ->
+       {p with ppat_desc =
+-        Ppat_constraint (alias_exceptions loc p', t)}
++        Ppat_constraint (alias_exceptions loc p', t, modes)}
+ 
+     | Ppat_exception p' ->
+       {p with ppat_desc =
+@@ -681,7 +689,7 @@ struct
+ 
+     (* Dropping exception patterns will change the meaning of type constraints
+        on them, so drop the type constraints along the way. *)
+-    | Ppat_constraint (p', _) ->
++    | Ppat_constraint (p', _, _) ->
+       drop_exception_patterns p'
+ 
+     | Ppat_exception p' ->
+@@ -703,7 +711,11 @@ struct
+     | Ppat_alias (p', x) ->
+       x::(bound_variables p')
+ 
+-    | Ppat_tuple ps | Ppat_array ps ->
++    | Ppat_tuple (ps, _) ->
++      List.map (fun (_, p') -> bound_variables p') ps
++      |> List.flatten
++
++    | Ppat_array (_, ps) ->
+       List.map bound_variables ps
+       |> List.flatten
+ 
+@@ -712,7 +724,7 @@ struct
+       |> List.flatten
+ 
+     | Ppat_construct (_, Some (_, p')) | Ppat_variant (_, Some p')
+-    | Ppat_constraint (p', _) | Ppat_lazy p' | Ppat_exception p'
++    | Ppat_constraint (p', _, _) | Ppat_lazy p' | Ppat_exception p'
+     | Ppat_open (_, p') ->
+       bound_variables p'
+ 
+@@ -729,11 +741,14 @@ struct
+       true
+ 
+     | Ppat_alias (p', _) | Ppat_construct (_, Some (_, p'))
+-    | Ppat_constraint (p', _) | Ppat_lazy p' | Ppat_exception p'
++    | Ppat_constraint (p', _, _) | Ppat_lazy p' | Ppat_exception p'
+     | Ppat_open (_, p') ->
+       has_polymorphic_variant p'
+ 
+-    | Ppat_tuple ps | Ppat_array ps ->
++    | Ppat_tuple (ps, _) ->
++      List.exists (fun (_, p') -> has_polymorphic_variant p') ps
++
++    | Ppat_array (_, ps) ->
+       List.exists has_polymorphic_variant ps
+ 
+     | Ppat_record (fields, _) ->
+@@ -1332,14 +1347,14 @@ class instrumenter =
+             let new_body =
+               match new_body with
+               | Pfunction_body { pexp_desc = Pexp_function _; _ } -> new_body
+-              | Pfunction_body { pexp_desc = Pexp_constraint (e', t); _ } ->
+-                Pfunction_body {e with pexp_desc = Pexp_constraint (instrument_expr e', t)}
++              | Pfunction_body { pexp_desc = Pexp_constraint (e', t, modes); _ } ->
++                Pfunction_body
++                  {e with pexp_desc = Pexp_constraint (instrument_expr e', t, modes)}
+               | Pfunction_body e -> Pfunction_body (instrument_expr e)
+               | Pfunction_cases _ as cases -> cases
+             in
+ 
+-            let e = Ast_builder.Default.pexp_function ~loc new_params constraint_ new_body in
+-            { e with pexp_attributes = attrs }
++            Exp.mk ~loc ~attrs (Pexp_function (new_params, constraint_, new_body))
+ 
+           | Pexp_match (e, cases) ->
+             traverse_cases ~is_in_tail_position cases
+@@ -1415,7 +1430,7 @@ class instrumenter =
+               | Pexp_function _ | Pexp_poly _ | Pexp_ident _
+               | Pexp_constant _ | Pexp_construct (_, None) ->
+                 true
+-              | Pexp_constraint (e, _) | Pexp_coerce (e, _, _) ->
++              | Pexp_constraint (e, _, _) | Pexp_coerce (e, _, _) ->
+                 is_trivial_syntactic_value e
+               | _ ->
+                 false
+@@ -1464,7 +1479,14 @@ class instrumenter =
+           | Pexp_ident _ | Pexp_constant _ ->
+             return e
+ 
+-          | Pexp_let (rec_flag, bindings, e) ->
++          (* OxCaml's own expressions: left as they are. *)
++          | Pexp_unboxed_unit | Pexp_unboxed_bool _ | Pexp_unboxed_tuple _
++          | Pexp_record_unboxed_product _ | Pexp_unboxed_field _ | Pexp_idx _
++          | Pexp_stack _ | Pexp_comprehension _ | Pexp_overwrite _
++          | Pexp_quote _ | Pexp_splice _ | Pexp_hole | Pexp_borrow _ ->
++            return e
++
++          | Pexp_let (mutable_, rec_flag, bindings, e) ->
+             let successor =
+               match bindings with
+               | [_one] -> `Expression e
+@@ -1482,13 +1504,14 @@ class instrumenter =
+             >>= fun bindings ->
+             traverse ~is_in_tail_position e
+             >>| fun e ->
+-            Exp.let_ ~loc ~attrs rec_flag bindings e
++            Exp.mk ~loc ~attrs (Pexp_let (mutable_, rec_flag, bindings, e))
+ 
+           | Pexp_tuple es ->
++            let labels, es = List.split es in
+             List.map (traverse ~is_in_tail_position:false) es
+             |> collect_errors
+             >>| fun es ->
+-            Exp.tuple ~loc ~attrs es
++            Exp.mk ~loc ~attrs (Pexp_tuple (List.combine labels es))
+ 
+           | Pexp_construct (c, e) ->
+             begin match e with
+@@ -1545,11 +1568,11 @@ class instrumenter =
+             >>| fun e' ->
+             Exp.setfield ~loc ~attrs e f e'
+ 
+-          | Pexp_array es ->
++          | Pexp_array (mutable_, es) ->
+             List.map (traverse ~is_in_tail_position:false) es
+             |> collect_errors
+             >>| fun es ->
+-            Exp.array ~loc ~attrs es
++            Exp.mk ~loc ~attrs (Pexp_array (mutable_, es))
+ 
+           | Pexp_sequence (e, e') ->
+             traverse ~is_in_tail_position e'
+@@ -1564,17 +1587,17 @@ class instrumenter =
+             >>| fun e ->
+             Exp.sequence ~loc ~attrs e e'
+ 
+-          | Pexp_constraint (e, t) ->
++          | Pexp_constraint (e, t, modes) ->
+             traverse ~is_in_tail_position e
+             >>| fun e ->
+-            Exp.constraint_ ~loc ~attrs e t
++            Exp.mk ~loc ~attrs (Pexp_constraint (e, t, modes))
+ 
+           | Pexp_coerce (e, t, t') ->
+             traverse ~is_in_tail_position e
+             >>| fun e ->
+             Exp.coerce ~loc ~attrs e t t'
+ 
+-          | Pexp_setinstvar (f, e) ->
++          | Pexp_setvar (f, e) ->
+             traverse ~is_in_tail_position:false e
+             >>| fun e ->
+             Exp.setinstvar ~loc ~attrs f e
+@@ -1608,10 +1631,10 @@ class instrumenter =
+             >>| fun e ->
+             Exp.open_ ~loc ~attrs m e
+ 
+-          | Pexp_newtype (t, e) ->
++          | Pexp_newtype (t, jkind, e) ->
+             traverse ~is_in_tail_position e
+             >>| fun e ->
+-            Exp.newtype ~loc ~attrs t e
++            Exp.mk ~loc ~attrs (Pexp_newtype (t, jkind, e))
+ 
+           (* Expressions that don't need instrumentation, and where AST
+              traversal leaves the expression language. *)
+@@ -1696,7 +1719,7 @@ class instrumenter =
+               let open Parsetree in
+               match binding.pvb_pat.ppat_desc with
+               | Ppat_var ident
+-              | Ppat_constraint ({ppat_desc = Ppat_var ident; _}, _) ->
++              | Ppat_constraint ({ppat_desc = Ppat_var ident; _}, _, _) ->
+                 Some ident
+               | _ ->
+                 None

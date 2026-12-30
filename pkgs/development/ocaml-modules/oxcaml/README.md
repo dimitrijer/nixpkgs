@@ -2,12 +2,19 @@
 
 `oxcamlPackages` is a `mkOcamlPackages` scope built against
 [OxCaml](https://oxcaml.org). OxCaml's mode system and extended Parsetree break
-a number of libraries. These packages are known to build:
+a number of libraries. Most of the scope builds, but these are known not to:
 
-- the Jane Street set in `../janestreet/0.18-oxcaml.nix`, up to `bonsai`,
-  `bonsai_term` and `bonsai_web`;
-- most packages defined in `./overrides.nix`. The others depend on packages that
-  do not support OxCaml yet.
+- `camlp4`: it packs modules inside packs, which crashes OxCaml's compiler (see
+  the comment on `to_prefix` in its `utils/compilation_unit.ml`);
+- `camlp5`, `melange`, `mlx`, `ocamlformat-mlx` and `ocamlmerlin-mlx`: they
+  contain copies of the stock compiler's parser, printers or type checker.
+  `melange-json` and `reason-react` need `melange`;
+- `earlybird`: it reads the compiler's type descriptions and runtime tags, both
+  of which OxCaml changes;
+- `kapla`: its build spawns a domain, which needs an OxCaml with multidomain;
+- the `ocamlformat_*` versions other than OxCaml's own fork.
+
+Tests that spawn domains only run with such an OxCaml too (`multidomainTests`).
 
 The scope is not `recurseIntoAttrs`, so these packages are not in the binary
 cache.
@@ -21,6 +28,13 @@ The OxCaml compatibility patches come from
 `oxcaml`. Jane Street publishes each v0.18 preview set for a single compiler
 release, so `oxcaml` and the Jane Street set are bumped together.
 
+For packages opam-repository does not cover, `./patches` has our own, one per
+package and named after it; `./patched.nix` lists the ones that need nothing
+else. Drop a patch once upstream or opam-repository supports OxCaml.
+
+None of this may affect the stock compiler: a change either goes in this
+directory, which only this scope reads, or must also work with OCaml.
+
 ## Updating
 
 Bump `oxcaml` first, then:
@@ -31,6 +45,8 @@ Bump `oxcaml` first, then:
 
 This updates the pin, `./patch-sets.nix` and the Jane Street set. It lists the
 recipes whose version changed; update their `src` in `./overrides.nix` by hand.
+`--add <pkg>...` adds Jane Street packages from the preview set, along with their
+dependencies.
 
 ## Adding a package
 

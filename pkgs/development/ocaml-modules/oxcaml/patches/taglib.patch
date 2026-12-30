@@ -1,0 +1,11 @@
+--- a/src/taglib_stubs.cc
++++ b/src/taglib_stubs.cc
+@@ -95,6 +95,8 @@ using namespace TagLib;
+ /* Declaring the functions which should be accessible on the C side. */
+ extern "C" {
+ #define CAML_INTERNALS
++/* OxCaml's headers use this C keyword in declarations C++ also sees. */
++#define _Atomic
+ #include <caml/alloc.h>
+ #include <caml/callback.h>
+ #include <caml/fail.h>

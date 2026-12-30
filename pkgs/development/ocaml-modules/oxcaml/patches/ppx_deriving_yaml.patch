@@ -1,0 +1,144 @@
+--- a/src/common/ppx_deriving_yaml_common.ml
++++ b/src/common/ppx_deriving_yaml_common.ml
+@@ -11,8 +11,8 @@ module Helpers = struct
+       List.fold_right
+         (fun (p, _) acc ->
+           match p with
+-          | { ptyp_desc = Ptyp_any; _ } -> acc
+-          | { ptyp_desc = Ptyp_var name; _ } ->
++          | { ptyp_desc = Ptyp_any _; _ } -> acc
++          | { ptyp_desc = Ptyp_var (name, _); _ } ->
+               let name = { txt = name; loc = p.ptyp_loc } in
+               f name acc
+           | _ -> assert false)
+@@ -135,12 +135,12 @@ module Make (B : Backend) = struct
+             args
+         in
+         [%expr fun x -> [%e fwd] x]
+-    | { ptyp_desc = Ptyp_var name; _ } ->
++    | { ptyp_desc = Ptyp_var (name, _); _ } ->
+         let ident = Exp.ident (Located.lident ~loc ("poly_" ^ name)) in
+         function_returning_backend ~loc ident (Typ.any ())
+     | { ptyp_desc = Ptyp_poly (names, typ); _ } ->
+-        polymorphic_function names (type_to_expr typ)
+-    | { ptyp_desc = Ptyp_tuple typs; _ } ->
++        polymorphic_function (List.map fst names) (type_to_expr typ)
++    | { ptyp_desc = Ptyp_tuple typs; _ } -> let typs = List.map snd typs in
+         let tuple_pattern =
+           Pat.tuple
+             (List.mapi
+@@ -173,6 +173,7 @@ module Make (B : Backend) = struct
+                         [%expr `O [ ([%e estring ~loc label.txt], `A []) ]]
+                   | Rtag (label, false, [ { ptyp_desc = Ptyp_tuple typs; _ } ])
+                     ->
++                      let typs = List.map snd typs in
+                       Exp.case
+                         (Pat.variant label.txt
+                            (Some
+@@ -213,10 +214,6 @@ module Make (B : Backend) = struct
+         | Error (`Msg (loc, m)) ->
+             pexp_extension ~loc @@ Location.error_extensionf ~loc "%s" m
+         | Ok cases -> Exp.function_ ~loc cases)
+-    | { ptyp_desc = Ptyp_open (module_e, typ); _ } ->
+-        let module_ident = Opn.mk (Mod.mk (Pmod_ident module_e)) in
+-        let v = type_to_expr typ in
+-        pexp_open ~loc module_ident v
+     | { ptyp_desc = Ptyp_arrow _; _ } ->
+         pexp_extension ~loc
+         @@ Location.error_extensionf ~loc "Functions cannot be converted %s"
+@@ -229,7 +226,7 @@ module Make (B : Backend) = struct
+         pexp_extension ~loc
+         @@ Location.error_extensionf ~loc "Classes cannot be converted %s"
+              B.backend
+-    | { ptyp_desc = Ptyp_any; _ } ->
++    | { ptyp_desc = Ptyp_any _; _ } ->
+         pexp_extension ~loc
+         @@ Location.error_extensionf ~loc "Any cannot be converted %s" B.backend
+     | { ptyp_desc = Ptyp_package _; _ } ->
+@@ -309,8 +306,8 @@ module Make (B : Backend) = struct
+     List.fold_right
+       (fun (param, _) typ ->
+         match param.ptyp_desc with
+-        | Ptyp_any -> typ
+-        | Ptyp_var name ->
++        | Ptyp_any _ -> typ
++        | Ptyp_var (name, _) ->
+             let loc = param.ptyp_loc in
+             let arg = Typ.var ~loc name in
+             let func_t = arrow_backend ~loc arg in
+@@ -324,8 +321,8 @@ module Make (B : Backend) = struct
+     List.fold_right
+       (fun (param, _) typ ->
+         match param.ptyp_desc with
+-        | Ptyp_any -> typ
+-        | Ptyp_var name ->
++        | Ptyp_any _ -> typ
++        | Ptyp_var (name, _) ->
+             let loc = param.ptyp_loc in
+             let arg = Typ.var ~loc name in
+             let func_t = arrow_backend ~result:arg ~loc backend_constructor in
+@@ -438,14 +435,14 @@ module Make (B : Backend) = struct
+             args
+         in
+         [%expr fun x -> [%e fwd] x]
+-    | { ptyp_desc = Ptyp_var name; _ } ->
++    | { ptyp_desc = Ptyp_var (name, _); _ } ->
+         let ident = Exp.ident (Located.lident ~loc ("poly_" ^ name)) in
+         [%expr
+           ([%e ident]
+             : [%t backend_constructor] -> (_, [> `Msg of string ]) result)]
+     | { ptyp_desc = Ptyp_poly (names, typ); _ } ->
+-        polymorphic_function names (of_backend_type_to_expr None typ)
+-    | { ptyp_desc = Ptyp_tuple typs; _ } ->
++        polymorphic_function (List.map fst names) (of_backend_type_to_expr None typ)
++    | { ptyp_desc = Ptyp_tuple typs; _ } -> let typs = List.map snd typs in
+         let list_pat =
+           [%pat?
+             `A
+@@ -484,7 +481,7 @@ module Make (B : Backend) = struct
+                   Exp.case
+                     [%pat? `O [ ([%p pstring ~loc name.txt], `A []) ]]
+                     [%expr Stdlib.Result.Ok [%e Exp.variant name.txt None]]
+-              | Rtag (name, false, [ { ptyp_desc = Ptyp_tuple typs; _ } ]) ->
++              | Rtag (name, false, [ { ptyp_desc = Ptyp_tuple typs; _ } ]) -> let typs = List.map snd typs in
+                   let e =
+                     monad_fold
+                       (of_backend_type_to_expr None)
+@@ -530,10 +527,6 @@ module Make (B : Backend) = struct
+                    [%pat? _]
+                    [%expr Error (`Msg "failed converting variant")];
+                ]))
+-    | { ptyp_desc = Ptyp_open (module_e, typ); _ } ->
+-        let module_ident = Opn.mk (Mod.mk (Pmod_ident module_e)) in
+-        let v = of_backend_type_to_expr name typ in
+-        pexp_open ~loc module_ident v
+     | { ptyp_desc = Ptyp_arrow _; _ } ->
+         pexp_extension ~loc
+         @@ Location.error_extensionf ~loc "Functions cannot be converted %s"
+@@ -546,7 +539,7 @@ module Make (B : Backend) = struct
+         pexp_extension ~loc
+         @@ Location.error_extensionf ~loc "Classes cannot be converted %s"
+              B.backend
+-    | { ptyp_desc = Ptyp_any; _ } ->
++    | { ptyp_desc = Ptyp_any _; _ } ->
+         pexp_extension ~loc
+         @@ Location.error_extensionf ~loc "Any cannot be converted %s" B.backend
+     | { ptyp_desc = Ptyp_package _; _ } ->
+@@ -734,7 +727,7 @@ module Make (B : Backend) = struct
+                            (Attribute.get B.Attrs.name p)
+                        in
+                        match pcd_args with
+-                       | Pcstr_tuple args ->
++                       | Pcstr_tuple args -> let args = List.map (fun a -> a.pca_type) args in
+                            let tuple =
+                              if List.length args = 0 then None
+                              else
+@@ -866,7 +859,7 @@ module Make (B : Backend) = struct
+                              (Attribute.get B.Attrs.name p)
+                          in
+                          match pcd_args with
+-                         | Pcstr_tuple args ->
++                         | Pcstr_tuple args -> let args = List.map (fun a -> a.pca_type) args in
+                              let pat_arg =
+                                if List.length args = 0 then None
+                                else

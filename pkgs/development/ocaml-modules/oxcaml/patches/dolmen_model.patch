@@ -1,0 +1,22 @@
+--- a/src/model/rat.ml
++++ b/src/model/rat.ml
+@@ -7,7 +7,7 @@
+ (* Rationals, represented using zarith. *)
+ type t = Q.t
+ 
+-let compare = Q.compare
++let compare x y = Q.compare x y
+ let print fmt q =
+   Format.fprintf fmt "%a "Q.pp_print q
+ 
+--- a/src/model/real.ml
++++ b/src/model/real.ml
+@@ -12,7 +12,7 @@
+    values. *)
+ type t = Q.t
+ 
+-let compare = Q.compare
++let compare x y = Q.compare x y
+ let print fmt r =
+   Format.fprintf fmt "%a" Q.pp_print r
+ 

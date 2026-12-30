@@ -1,0 +1,53 @@
+--- a/lib/multipart_form.ml
++++ b/lib/multipart_form.ml
+@@ -57,7 +57,8 @@ module B64 = struct
+           Base64_rfc2045.src dec chunk 0 (Bytes.length chunk) ;
+           advance 1 *> commit *> m in
+ 
+-    Unsafe.take_while (( <> ) end_of_body.[0]) Bigstringaf.substring
++    Unsafe.take_while (( <> ) end_of_body.[0]) (fun ba ~off ~len ->
++        Bigstringaf.substring ba ~off ~len)
+     >>= fun chunk ->
+     let rec go () =
+       match Base64_rfc2045.decode dec with
+@@ -142,7 +143,7 @@ module RAW = struct
+     available >>= function
+     | 0 -> ( peek_char >>= function None -> return () | Some _ -> m)
+     | len -> (
+-        Unsafe.peek len Bigstringaf.sub >>= fun chunk ->
++        Unsafe.peek len (fun ba ~off ~len -> Bigstringaf.sub ba ~off ~len) >>= fun chunk ->
+         match index chunk end_of_body.[0] with
+         | pos ->
+             (* XXX(dinosaure): in that case, it's possible that we have
+@@ -241,7 +242,8 @@ module QP = struct
+           advance 1 *> commit *> m in
+ 
+     (* take while we did not discover the first byte of [end_of_body]. *)
+-    Unsafe.take_while (( <> ) end_of_body.[0]) Bigstringaf.substring
++    Unsafe.take_while (( <> ) end_of_body.[0]) (fun ba ~off ~len ->
++        Bigstringaf.substring ba ~off ~len)
+     >>= fun chunk ->
+     (* start to know what we need to do with [pecu]. *)
+     let rec go () =
+--- a/lib_lwt/multipart_form_lwt.ml
++++ b/lib_lwt/multipart_form_lwt.ml
+@@ -59,7 +59,7 @@ let of_stream_to_tbl s content_type =
+   let parts_tbl = Hashtbl.create 0x10 in
+   let consume_part (id, _, part_stream) =
+     let buf = Buffer.create 4096 in
+-    Lwt_stream.iter (Buffer.add_string buf) part_stream >>= fun () ->
++    Lwt_stream.iter (fun s -> Buffer.add_string buf s) part_stream >>= fun () ->
+     Hashtbl.add parts_tbl id (Buffer.contents buf) ;
+     Lwt.return () in
+   Lwt.both t (Lwt_stream.iter_s consume_part parts) >>= fun (res, ()) ->
+--- a/lib_miou/lib/multipart_form_miou.ml
++++ b/lib_miou/lib/multipart_form_miou.ml
+@@ -123,7 +123,7 @@ let of_stream_to_tbl v content_type =
+   let parts_tbl = Hashtbl.create 0x10 in
+   let consume_part (id, _, part_stream) =
+     let buf = Buffer.create 0x1000 in
+-    Bounded_stream.iter (Buffer.add_string buf) part_stream ;
++    Bounded_stream.iter (fun x -> Buffer.add_string buf x) part_stream ;
+     Hashtbl.add parts_tbl id (Buffer.contents buf) in
+   Bounded_stream.iter consume_part parts ;
+   let res = Miou.await_exn prm in

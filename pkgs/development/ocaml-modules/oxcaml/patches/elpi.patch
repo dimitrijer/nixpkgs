@@ -1,0 +1,72 @@
+--- a/src/compiler/compiler.ml
++++ b/src/compiler/compiler.ml
+@@ -251,7 +251,7 @@ end = struct
+   let empty = Constants.Map.empty
+   let fold = Constants.Map.fold
+ 
+-let register t (D.BuiltInPredicate.(Pred(s,_,_) | ContextualPred(s,_,_,_)) as b) idx =
++let register t ((D.BuiltInPredicate.(Pred(s,_,_) | ContextualPred(s,_,_,_)) : D.BuiltInPredicate.t) as b) idx =
+   if s = "" then anomaly "Built-in predicate name must be non empty";
+   if Constants.Map.mem idx t then
+     anomaly ("Duplicate built-in predicate " ^ s);
+@@ -319,7 +319,7 @@ let declared_builtins = ref StrMap.empty
+ let build_predmap l =
+   let m = ref StrMap.empty in
+   l |> List.iter (function
+-    | BuiltInPredicate.MLCode ((Pred(name,_,_) | ContextualPred(name,_,_,_)) as p, _) ->
++    | BuiltInPredicate.MLCode (((Pred(name,_,_) | ContextualPred(name,_,_,_)) : BuiltInPredicate.t) as p, _) ->
+         if StrMap.mem name !m then
+           builtins_error ("Multiple declarations for builtin predicate " ^ name);
+         m := StrMap.add name p !m
+--- a/trace/ppx/trace_ppx.ml
++++ b/trace/ppx/trace_ppx.ml
+@@ -127,12 +127,12 @@ let map_trace = object(self)
+   method! core_type ty =
+     let ty = super#core_type ty  in
+     match ty.ptyp_desc with
+-    | Ptyp_arrow(lbl,src,tgt) when not !enabled ->
++    | Ptyp_arrow(lbl,src,tgt,m1,m2) when not !enabled ->
+       if has_iftrace src then tgt
+-      else { ty with ptyp_desc = Ptyp_arrow(lbl,self#core_type src, self#core_type tgt) }
++      else { ty with ptyp_desc = Ptyp_arrow(lbl,self#core_type src, self#core_type tgt, m1, m2) }
+    | Ptyp_tuple l when not !enabled ->
+-      let l = l |> List.filter (fun x -> not(has_iftrace x)) in
+-      let l = List.map self#core_type l in
++      let l = l |> List.filter (fun (_,x) -> not(has_iftrace x)) in
++      let l = List.map (fun (n,x) -> n, self#core_type x) l in
+       { ty with ptyp_desc = Ptyp_tuple l }
+    | _ -> ty
+ 
+@@ -144,11 +144,11 @@ let map_trace = object(self)
+           not (has_iftrace_attribute l)) in
+         let lp = List.map (fun (x,y) -> x, self#pattern y) lp in
+         { p with ppat_desc = Ppat_record(lp,c) }
+-    | Ppat_tuple lp when not !enabled ->
+-        let lp = lp |> List.filter (fun { ppat_attributes = l; _ } ->
++    | Ppat_tuple (lp,c) when not !enabled ->
++        let lp = lp |> List.filter (fun (_,{ ppat_attributes = l; _ }) ->
+           not (has_iftrace_attribute l)) in
+-        let lp = List.map self#pattern lp in
+-        { p with ppat_desc = Ppat_tuple lp }
++        let lp = List.map (fun (n,x) -> n, self#pattern x) lp in
++        { p with ppat_desc = Ppat_tuple (lp,c) }
+     | _ -> p
+ 
+   method! type_declaration tyd =
+@@ -188,13 +188,13 @@ let map_trace = object(self)
+         let params = List.filter does_not_have_iftrace_param params in
+         let rest = self#function_body rest in
+         { e with pexp_desc = Pexp_function (params, constraint_, rest) }
+-    | Pexp_let(_,[{pvb_pat = { ppat_attributes = l; _}; _}],rest) when not !enabled ->
++    | Pexp_let(_,_,[{pvb_pat = { ppat_attributes = l; _}; _}],rest) when not !enabled ->
+         if has_iftrace_attribute l then self#expression rest
+         else e
+     | Pexp_tuple l when not !enabled ->
+         let has_iftrace { pexp_attributes = l; _ } = has_iftrace_attribute l in
+-        let l = l |> List.filter (fun e -> not (has_iftrace e)) in
+-        let l = List.map self#expression l in
++        let l = l |> List.filter (fun (_,e) -> not (has_iftrace e)) in
++        let l = List.map (fun (n,e) -> n, self#expression e) l in
+         { e with pexp_desc = Pexp_tuple l }
+     | _ -> e
+ 

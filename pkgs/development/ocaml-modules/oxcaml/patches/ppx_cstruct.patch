@@ -1,0 +1,12 @@
+--- a/ppx/ppx_cstruct.ml
++++ b/ppx/ppx_cstruct.ml
+@@ -651,7 +651,8 @@ class mapper = object
+   inherit Ast_traverse.map as super
+ 
+   method! signature s =
+-    List.concat (List.map (signature_item' super#signature_item) s)
++    { s with psg_items =
++        List.concat (List.map (signature_item' super#signature_item) s.psg_items) }
+ 
+   method! structure s =
+     List.concat (List.map (structure_item' super#structure_item) s)

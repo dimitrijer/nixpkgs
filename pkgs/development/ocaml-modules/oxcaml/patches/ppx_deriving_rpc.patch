@@ -1,0 +1,153 @@
+--- a/ppx/common.ml
++++ b/ppx/common.ml
+@@ -121,8 +121,8 @@ let fold_right_type_params fn params accum =
+   ListLabels.fold_right
+     ~f:(fun (param, _) accum ->
+       match param with
+-      | { ptyp_desc = Ptyp_any; _ } -> accum
+-      | { ptyp_desc = Ptyp_var name; _ } -> fn name accum
++      | { ptyp_desc = Ptyp_any _; _ } -> accum
++      | { ptyp_desc = Ptyp_var (name, _); _ } -> fn name accum
+       | _ -> assert false)
+     params
+     ~init:accum
+@@ -149,8 +149,8 @@ let fold_left_type_params fn accum params =
+   ListLabels.fold_left
+     ~f:(fun accum (param, _) ->
+       match param with
+-      | { ptyp_desc = Ptyp_any; _ } -> accum
+-      | { ptyp_desc = Ptyp_var name; _ } -> fn accum name
++      | { ptyp_desc = Ptyp_any _; _ } -> accum
++      | { ptyp_desc = Ptyp_var (name, _); _ } -> fn accum name
+       | _ -> assert false)
+     ~init:accum
+     params
+--- a/ppx/ppx_deriving_rpc.ml
++++ b/ppx/ppx_deriving_rpc.ml
+@@ -58,7 +58,7 @@ module Of_rpc = struct
+       [%expr Rpc.char_of_rpc]
+     | { ptyp_desc =
+           Ptyp_constr
+-            ({ txt = Lident "list"; _ }, [ { ptyp_desc = Ptyp_tuple [ typ1; typ2 ]; _ } ])
++            ({ txt = Lident "list"; _ }, [ { ptyp_desc = Ptyp_tuple [ (_, typ1); (_, typ2) ]; _ } ])
+       ; _
+       } ->
+       [%expr
+@@ -103,7 +103,7 @@ module Of_rpc = struct
+           Rpcmarshal.tailrec_map [%e expr_of_typ ~loc typ] l |> Array.of_list
+         | y ->
+           failwith (Printf.sprintf "Expecting Rpc.Enum, but found '%s'" (Rpc.to_string y))]
+-    | { ptyp_desc = Ptyp_tuple typs; _ } ->
++    | { ptyp_desc = Ptyp_tuple typs; _ } -> let typs = List.map snd typs in
+       let pattern = ListLabels.mapi ~f:(fun i _ -> pvar (argn i)) typs in
+       let exprs =
+         ListLabels.mapi
+@@ -129,7 +129,7 @@ module Of_rpc = struct
+       in
+       let f = pexp_ident (Located.mk (map_lident of_rpc lid)) in
+       pexp_apply f args
+-    | { ptyp_desc = Ptyp_var name; _ } -> [%expr [%e evar ("poly_" ^ name)]]
++    | { ptyp_desc = Ptyp_var (name, _); _ } -> [%expr [%e evar ("poly_" ^ name)]]
+     | { ptyp_desc = Ptyp_variant (fields, _, _); _ } ->
+       let inherits, tags =
+         list_partition_tf
+@@ -164,7 +164,7 @@ module Of_rpc = struct
+               ~lhs:[%pat? Rpc.String [%p pstring name]]
+               ~guard:None
+               ~rhs:(pexp_variant label.txt None)
+-          | Rtag (label, false, [ { ptyp_desc = Ptyp_tuple typs; _ } ]) ->
++          | Rtag (label, false, [ { ptyp_desc = Ptyp_tuple typs; _ } ]) -> let typs = List.map snd typs in
+             let label' = String.lowercase_ascii label.txt in
+             let name =
+               match Attribute.get Attrs.rt_name field with
+@@ -344,7 +344,7 @@ module Of_rpc = struct
+               | None -> name
+             in
+             match pcd_args with
+-            | Pcstr_tuple typs ->
++            | Pcstr_tuple typs -> let typs = List.map (fun a -> a.pca_type) typs in
+               let subpattern =
+                 ListLabels.mapi ~f:(fun i _ -> pvar (argn i)) typs |> plist
+               in
+@@ -405,7 +405,7 @@ module Rpc_of = struct
+     (* Tuple lists might be representable by a dictionary, if the first type in the tuple is string-like *)
+     | { ptyp_desc =
+           Ptyp_constr
+-            ({ txt = Lident "list"; _ }, [ { ptyp_desc = Ptyp_tuple [ typ1; typ2 ]; _ } ])
++            ({ txt = Lident "list"; _ }, [ { ptyp_desc = Ptyp_tuple [ (_, typ1); (_, typ2) ]; _ } ])
+       ; _
+       } ->
+       [%expr
+@@ -434,7 +434,7 @@ module Rpc_of = struct
+       [%expr
+         fun l ->
+           Rpc.Enum (Rpcmarshal.tailrec_map [%e expr_of_typ ~loc typ] (Array.to_list l))]
+-    | { ptyp_desc = Ptyp_tuple typs; _ } ->
++    | { ptyp_desc = Ptyp_tuple typs; _ } -> let typs = List.map snd typs in
+       let args =
+         ListLabels.mapi
+           ~f:(fun i typ -> pexp_apply (expr_of_typ ~loc typ) [ Nolabel, evar (argn i) ])
+@@ -472,7 +472,7 @@ module Rpc_of = struct
+               ~lhs:(ppat_variant label.txt None)
+               ~guard:None
+               ~rhs:[%expr Rpc.String [%e estring l]]
+-          | Rtag (label, false, [ { ptyp_desc = Ptyp_tuple typs; _ } ]) ->
++          | Rtag (label, false, [ { ptyp_desc = Ptyp_tuple typs; _ } ]) -> let typs = List.map snd typs in
+             let l =
+               elist
+                 (ListLabels.mapi
+@@ -513,7 +513,7 @@ module Rpc_of = struct
+         |> List.rev
+       in
+       pexp_function_cases cases
+-    | { ptyp_desc = Ptyp_var name; _ } -> [%expr [%e evar ("poly_" ^ name)]]
++    | { ptyp_desc = Ptyp_var (name, _); _ } -> [%expr [%e evar ("poly_" ^ name)]]
+     | unsupported -> failwith ("core type not handled: " ^ string_of_core_type unsupported)
+ 
+ 
+@@ -578,7 +578,7 @@ module Rpc_of = struct
+           |> ListLabels.rev_map ~f:(fun constr ->
+             let { pcd_name = { txt = name; _ }; pcd_args; _ } = constr in
+             match pcd_args with
+-            | Pcstr_tuple typs ->
++            | Pcstr_tuple typs -> let typs = List.map (fun a -> a.pca_type) typs in
+               let args =
+                 ListLabels.mapi
+                   ~f:(fun i typ -> [%expr [%e expr_of_typ ~loc typ] [%e evar (argn i)]])
+--- a/ppx/ppx_deriving_rpcty.ml
++++ b/ppx/ppx_deriving_rpcty.ml
+@@ -28,13 +28,13 @@ module Typ_of = struct
+         [%expr Rpc.Types.Dict (Rpc.Types.String, [%e expr_of_typ ~loc typ])]
+       | [%type: [%t? typ] list] -> [%expr Rpc.Types.List [%e expr_of_typ ~loc typ]]
+       | [%type: [%t? typ] array] -> [%expr Rpc.Types.Array [%e expr_of_typ ~loc typ]]
+-      | { ptyp_desc = Ptyp_tuple [ t1; t2 ]; _ } ->
++      | { ptyp_desc = Ptyp_tuple [ (_, t1); (_, t2) ]; _ } ->
+         [%expr Rpc.Types.Tuple ([%e expr_of_typ ~loc t1], [%e expr_of_typ ~loc t2])]
+-      | { ptyp_desc = Ptyp_tuple [ t1; t2; t3 ]; _ } ->
++      | { ptyp_desc = Ptyp_tuple [ (_, t1); (_, t2); (_, t3) ]; _ } ->
+         [%expr
+           Rpc.Types.Tuple3
+             ([%e expr_of_typ ~loc t1], [%e expr_of_typ ~loc t2], [%e expr_of_typ ~loc t3])]
+-      | { ptyp_desc = Ptyp_tuple [ t1; t2; t3; t4 ]; _ } ->
++      | { ptyp_desc = Ptyp_tuple [ (_, t1); (_, t2); (_, t3); (_, t4) ]; _ } ->
+         [%expr
+           Rpc.Types.Tuple4
+             ( [%e expr_of_typ ~loc t1]
+@@ -46,7 +46,7 @@ module Typ_of = struct
+       | [%type: [%t? typ] option] -> [%expr Rpc.Types.Option [%e expr_of_typ ~loc typ]]
+       | { ptyp_desc = Ptyp_constr (lid, _); _ } ->
+         type_constr_conv lid ~loc ~f:typ_of_f []
+-      | { ptyp_desc = Ptyp_var name; _ } -> evar ~loc ("poly_" ^ name)
++      | { ptyp_desc = Ptyp_var (name, _); _ } -> evar ~loc ("poly_" ^ name)
+       | { ptyp_desc = Ptyp_poly (_, _); _ } -> failwith "Ptyp_poly not handled"
+       | unsupported ->
+         failwith ("core type not handled: " ^ string_of_core_type unsupported)
+@@ -216,7 +216,7 @@ module Typ_of = struct
+           let lower_rpc_name = String.lowercase_ascii rpc_name in
+           let typs =
+             match pcd_args with
+-            | Pcstr_tuple typs -> typs
++            | Pcstr_tuple typs -> let typs = List.map (fun a -> a.pca_type) typs in typs
+             | Pcstr_record _ ->
+               Location.raise_errorf "%s: record variants are not supported" deriver
+           in

@@ -1,0 +1,273 @@
+--- a/src/compat/env_lookup_ge_410.ml
++++ b/src/compat/env_lookup_ge_410.ml
+@@ -1,3 +1,4 @@
+-let lookup_module ~loc lid env = Env.lookup_module ~loc lid env |> fst
++let lookup_module ~loc lid env =
++  let path, _, _ = Env.lookup_module ~loc lid env in path
+ let find_type env ~loc head_id = Env.lookup_type ~loc head_id env
+-let find_modtype env ~loc:_ head_id = Env.find_modtype_by_name head_id env
++let find_modtype env ~loc head_id = Env.lookup_modtype ~loc head_id env
+--- a/src/compat/types_desc_ge_414.ml
++++ b/src/compat/types_desc_ge_414.ml
+@@ -1,3 +1,6 @@
+-let get_desc = Types.get_desc
++let rec get_desc texp =
++    match Types.get_desc texp with
++    | Tpoly (tt, []) -> get_desc tt
++    | tt -> tt
+ let row_fields = Types.row_fields
+ let row_field_repr = Types.row_field_repr
+--- a/src/compat/types_module_type_ge_410.ml
++++ b/src/compat/types_module_type_ge_410.ml
+@@ -4,13 +4,14 @@ type module_type_407 =
+   | Mty_functor of Ident.t * Types.module_type option * Types.module_type
+   | Mty_alias of unit * Path.t
+ 
+-let migrate_module_type : Types.module_type -> module_type_407 = function
++let rec migrate_module_type : Types.module_type -> module_type_407 = function
+   | Mty_ident p -> Mty_ident p
+   | Mty_signature s -> Mty_signature s
+-  | Mty_functor (fp, mt) -> (
++  | Mty_functor (fp, mt, _) -> (
+     match fp with
+     | Unit -> Mty_functor (Ident.create_local "_", None, mt)
+-    | Named (i, mt) ->
++    | Named (i, mt, _) ->
+       let i = match i with None -> Ident.create_local "_" | Some i -> i in
+       Mty_functor (i, Some mt, mt) )
+   | Mty_alias p -> Mty_alias ((), p)
++  | Mty_strengthen (mt, _, _) -> migrate_module_type mt
+--- a/src/compat/types_type_kind_ge_502.ml
++++ b/src/compat/types_type_kind_ge_502.ml
+@@ -5,8 +5,10 @@ type ('lbl, 'cstr) type_kind_412 =
+   | Type_open
+ 
+ let migrate_type_kind :
+-    ('lbl, 'cstr) Types.type_kind -> ('lbl, 'cstr) type_kind_412 = function
++    ('lbl, 'flat, 'cstr) Types.type_kind -> ('lbl, 'cstr) type_kind_412 = function
+   | Type_abstract _ -> Type_abstract
+-  | Type_record (lbl, repr) -> Type_record (lbl, repr)
+-  | Type_variant (cstr, _) -> Type_variant cstr
++  | Type_record (lbl, repr, _) -> Type_record (lbl, repr)
++  | Type_record_unboxed_product _ ->
++    failwith "[%import]: unboxed records are not supported"
++  | Type_variant (cstr, _, _) -> Type_variant cstr
+   | Type_open -> Type_open
+--- a/src/dune
++++ b/src/dune
+@@ -3,7 +3,7 @@
+  (kind ppx_rewriter)
+  (preprocess
+   (pps ppxlib.metaquot))
+- (libraries ppxlib))
++ (libraries ppxlib compiler-libs.frontend))
+ 
+ (rule
+  (deps
+--- a/src/ppx_import.ml
++++ b/src/ppx_import.ml
+@@ -1,3 +1,4 @@
++module Ocaml_types = Types
+ module Tt = Ppx_types_migrate
+ 
+ let lazy_env =
+@@ -25,10 +26,10 @@ let lazy_env =
+          than necessary does not seem harmful. *)
+       Ocaml_common.Clflags.recursive_types := true;
+       Compat.init_path ();
+-      Ocaml_common.Compmisc.initial_env () )
++      Compmisc.initial_env () )
+ 
+ let string_of_lid' lid = Format.asprintf "%a" Pprintast.longident lid
+-let string_of_lid lid = Format.asprintf "%a" Astlib.Pprintast.longident lid
++let string_of_lid lid = Ppxlib.Longident.name lid
+ 
+ (* Remove locations *)
+ let rec longident_without_loc =
+@@ -57,7 +58,7 @@ let try_find_module ~loc env lid =
+   *)
+   try
+     let path = Compat.lookup_module ~loc lid env in
+-    let module_decl = Ocaml_common.Env.find_module path env in
++    let module_decl = Env.find_module path env in
+     Some module_decl.md_type
+   with Not_found -> None
+ 
+@@ -65,7 +66,7 @@ let try_find_module_type ~loc env lid =
+   (* Here again we prefer to handle the `Not_found` case, so we
+      use `Env.lookup_module` rather than `Typetexp.lookup_module`. *)
+   try
+-    let _path, modtype_decl = Ocaml_common.Env.lookup_modtype ~loc lid env in
++    let _path, modtype_decl = Env.lookup_modtype ~loc lid env in
+     Some
+       ( match modtype_decl.mtd_type with
+       | None ->
+@@ -81,7 +82,7 @@ let rec try_open_module_type env module_type =
+   | Mty_functor _ -> None
+   | Mty_ident path | Mty_alias (_, path) -> (
+     match
+-      try Some (Ocaml_common.Env.find_module path env) with Not_found -> None
++      try Some (Env.find_module path env) with Not_found -> None
+     with
+     | None -> None
+     | Some module_decl -> try_open_module_type env module_decl.md_type )
+@@ -176,15 +177,15 @@ let longident_of_path x = longident_without_loc (Untypeast.lident_of_path x)
+ let mknoloc (txt : 'a) : 'a Ppxlib.Location.loc =
+   {txt; loc = Ppxlib.Location.none}
+ 
+-let rec core_type_of_type_expr ~subst (type_expr : Ocaml_common.Types.type_expr)
++let rec core_type_of_type_expr ~subst (type_expr : Ocaml_types.type_expr)
+     : Ppxlib.core_type =
+   match Compat.get_desc type_expr with
+-  | Tvar None -> Ppxlib.Ast_helper.Typ.any ()
+-  | Tvar (Some var) -> (
++  | Tvar {name = None; _} -> Ppxlib.Ast_helper.Typ.any ()
++  | Tvar {name = Some var; _} -> (
+     match List.assoc (`Var var) subst with
+     | typ -> typ
+     | exception Not_found -> Ppxlib.Ast_helper.Typ.var var )
+-  | Tarrow (label, lhs, rhs, _) ->
++  | Tarrow ((label, _, _), lhs, rhs, _) ->
+     let label = Tt.copy_arg_label label in
+     let lhs = core_type_of_type_expr ~subst lhs in
+     let lhs =
+@@ -227,7 +228,7 @@ let rec core_type_of_type_expr ~subst (type_expr : Ocaml_common.Types.type_expr)
+   | _ -> assert false
+ 
+ let ptype_decl_of_ttype_decl ~manifest ~subst ptype_name
+-    (ttype_decl : Ocaml_common.Types.type_declaration) : Ppxlib.type_declaration
++    (ttype_decl : Ocaml_types.type_declaration) : Ppxlib.type_declaration
+     =
+   let subst =
+     let open Ppxlib in
+@@ -237,10 +238,10 @@ let ptype_decl_of_ttype_decl ~manifest ~subst ptype_name
+       @
+       try
+         List.map2
+-          (fun (tparam : Ocaml_common.Types.type_expr) pparam ->
++          (fun (tparam : Ocaml_types.type_expr) pparam ->
+             match Compat.get_desc tparam with
+-            | Tvar (Some var) -> [(`Var var, pparam)]
+-            | Tvar None -> []
++            | Tvar {name = Some var; _} -> [(`Var var, pparam)]
++            | Tvar {name = None; _} -> []
+             | _ -> assert false )
+           ttype_decl.type_params ptype_args
+         |> List.concat
+@@ -263,10 +264,11 @@ let ptype_decl_of_ttype_decl ~manifest ~subst ptype_name
+       ttype_decl.type_params ttype_decl.type_variance
+   and ptype_kind =
+     let map_labels =
+-      List.map (fun (ld : Ocaml_common.Types.label_declaration) ->
++      List.map (fun (ld : Ocaml_types.label_declaration) ->
+           Ppxlib.
+             { pld_name =
+                 {txt = Ocaml_common.Ident.name ld.ld_id; loc = ld.ld_loc}
++            ; pld_modalities = []
+             ; pld_mutable = Tt.copy_mutable_flag ld.ld_mutable
+             ; pld_type = core_type_of_type_expr ~subst ld.ld_type
+             ; pld_loc = ld.ld_loc
+@@ -278,15 +280,21 @@ let ptype_decl_of_ttype_decl ~manifest ~subst ptype_name
+       | Type_open -> Ptype_open
+       | Type_record (labels, _) -> Ptype_record (map_labels labels)
+       | Type_variant constrs ->
+-        let map_args (constrs : Ocaml_common.Types.constructor_arguments) =
++        let map_args (constrs : Ocaml_types.constructor_arguments) =
+           match constrs with
+           | Cstr_tuple args ->
+-            Pcstr_tuple (List.map (core_type_of_type_expr ~subst) args)
++            Pcstr_tuple
++              (List.map
++                 (fun (arg : Ocaml_types.constructor_argument) ->
++                   { pca_type = core_type_of_type_expr ~subst arg.ca_type
++                   ; pca_modalities = []
++                   ; pca_loc = arg.ca_loc } )
++                 args)
+           | Cstr_record labels -> Pcstr_record (map_labels labels)
+         in
+         Ptype_variant
+           ( constrs
+-          |> List.map (fun (cd : Ocaml_common.Types.constructor_declaration) ->
++          |> List.map (fun (cd : Ocaml_types.constructor_declaration) ->
+                  let pcd_res =
+                    match cd.cd_res with
+                    | Some x -> Some (core_type_of_type_expr ~subst x)
+@@ -309,6 +317,7 @@ let ptype_decl_of_ttype_decl ~manifest ~subst ptype_name
+   ; ptype_kind
+   ; ptype_manifest
+   ; ptype_cstrs = []
++  ; ptype_jkind_annotation = None
+   ; ptype_private = Tt.copy_private_flag ttype_decl.type_private
+   ; ptype_attributes = Tt.copy_attributes ttype_decl.type_attributes
+   ; ptype_loc = ttype_decl.type_loc }
+@@ -454,7 +463,7 @@ let rec psig_of_tsig ~subst (tsig : Compat.signature_item_407 list) :
+   | Sig_value (id, {val_type; val_kind; val_loc; val_attributes; _}) :: rest ->
+     let pval_prim =
+       match val_kind with
+-      | Val_reg -> []
++      | Val_reg _ -> []
+       | Val_prim p ->
+         if p.prim_native_name <> "" then [p.prim_name; p.prim_native_name]
+         else [p.prim_name]
+@@ -466,6 +475,8 @@ let rec psig_of_tsig ~subst (tsig : Compat.signature_item_407 list) :
+           ; pval_loc = val_loc
+           ; pval_attributes = Tt.copy_attributes val_attributes
+           ; pval_prim
++          ; pval_poly = false
++          ; pval_modalities = []
+           ; pval_type = core_type_of_type_expr ~subst val_type }
+     ; psig_loc = val_loc }
+     :: psig_of_tsig ~subst rest
+@@ -478,7 +489,7 @@ let module_type ~tool_name ~input_name (package_type : Ppxlib.package_type) =
+   if tool_name = "ocamldep" then
+     if is_self_reference ~input_name lid then
+       (* Create a dummy module type to break the circular dependency *)
+-      Ast_helper.Mty.mk ~attrs:[] (Pmty_signature [])
++      Ast_helper.Mty.mk ~attrs:[] (Pmty_signature {psg_items = []; psg_modalities = []; psg_loc = loc})
+     else (* Just put it as alias *)
+       Ast_helper.Mty.mk ~attrs:[] (Pmty_alias alias)
+   else
+@@ -505,7 +516,9 @@ let module_type ~tool_name ~input_name (package_type : Ppxlib.package_type) =
+           let psig =
+             psig_of_tsig ~subst (List.map Compat.migrate_signature_item tsig)
+           in
+-          Ast_helper.Mty.mk ~attrs:[] (Pmty_signature psig)
++          Ast_helper.Mty.mk ~attrs:[] 
++            (Pmty_signature
++               {psg_items = psig; psg_modalities = []; psg_loc = loc} )
+         | {mtd_type = None; _} ->
+           Location.raise_errorf ~loc "Imported module is abstract"
+         | _ ->
+--- a/src/ppx_types_migrate.ml
++++ b/src/ppx_types_migrate.ml
+@@ -2,20 +2,23 @@ module At = Asttypes
+ 
+ (* copy_mutable_flag / private_flag / arg_label are not exported by
+    Ppxlib so not worth the pain of the hack *)
+-let copy_mutable_flag (l : At.mutable_flag) : Ppxlib.mutable_flag =
+-  match l with At.Immutable -> Ppxlib.Immutable | At.Mutable -> Ppxlib.Mutable
++let copy_mutable_flag (l : Types.mutability) : Ppxlib.mutable_flag =
++  match l with
++  | Types.Immutable -> Ppxlib.Immutable
++  | Types.Mutable _ -> Ppxlib.Mutable
+ 
+ let copy_private_flag (l : At.private_flag) : Ppxlib.private_flag =
+   match l with At.Private -> Ppxlib.Private | At.Public -> Ppxlib.Public
+ 
+-let copy_arg_label (l : At.arg_label) : Ppxlib.arg_label =
++let copy_arg_label (l : Types.arg_label) : Ppxlib.arg_label =
+   match l with
+-  | At.Nolabel -> Ppxlib.Nolabel
+-  | At.Labelled l -> Ppxlib.Labelled l
+-  | At.Optional x -> Ppxlib.Optional x
++  | Types.Nolabel -> Ppxlib.Nolabel
++  | Types.Labelled l -> Ppxlib.Labelled l
++  | Types.Optional x -> Ppxlib.Optional x
++  | Types.Position _ -> failwith "[%import]: [%call_pos] is not supported"
+ 
+ (* Here we want to do a hack due to the large type *)
+ let copy_attributes (attrs : Parsetree.attributes) =
+-  let td = Ast_helper.Typ.any ~attrs () in
++  let td = Ast_helper.Typ.any ~attrs None in
+   let tb = Ppxlib_ast.Selected_ast.Of_ocaml.copy_core_type td in
+   tb.ptyp_attributes

@@ -1,0 +1,27 @@
+--- a/ppx_have/ppx_have.ml
++++ b/ppx_have/ppx_have.ml
+@@ -26,13 +26,13 @@ let atom_of_expr ~loc expr =
+ let conj_of_expr ~loc expr =
+   match expr.pexp_desc with
+   | Pexp_construct _ -> [ atom_of_expr ~loc expr ]
+-  | Pexp_tuple args -> List.map (atom_of_expr ~loc) args
++  | Pexp_tuple args -> List.map (fun (_, arg) -> atom_of_expr ~loc arg) args
+   | _ -> Location.raise_errorf ~loc "have: conj_of_expr"
+ 
+ let disj_of_expr ~loc expr =
+   match expr.pexp_desc with
+   | Pexp_construct _ -> [ [ atom_of_expr ~loc expr ] ]
+-  | Pexp_tuple args -> List.map (conj_of_expr ~loc) args
++  | Pexp_tuple args -> List.map (fun (_, arg) -> conj_of_expr ~loc arg) args
+   | _ -> Location.raise_errorf ~loc "have: disj_of_expr"
+ 
+ let eval_cond ~loc cond =
+@@ -47,7 +47,7 @@ let invalid_external ~loc =
+   let open Ast_builder.Default in
+   let rec make_dummy_f ~loc body typ =
+     match typ.ptyp_desc with
+-    | Ptyp_arrow (l, arg, ret) ->
++    | Ptyp_arrow (l, arg, ret, _, _) ->
+         let arg =
+           match l with Optional _ -> [%type: [%t arg] option] | _ -> arg
+         in

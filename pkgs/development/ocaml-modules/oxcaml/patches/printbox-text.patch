@@ -1,0 +1,15 @@
+--- a/src/printbox-text/PrintBox_text.ml
++++ b/src/printbox-text/PrintBox_text.ml
+@@ -246,9 +246,9 @@ end = struct
+   module Out_buf = Make_out (struct
+     type t = Buffer.t
+ 
+-    let output_char = Buffer.add_char
+-    let output_string = Buffer.add_string
+-    let output_substring = Buffer.add_substring
++    let output_char b c = Buffer.add_char b c
++    let output_string b s = Buffer.add_string b s
++    let output_substring b s i len = Buffer.add_substring b s i len
+     let newline b = Buffer.add_char b '\n'
+   end)
+ 

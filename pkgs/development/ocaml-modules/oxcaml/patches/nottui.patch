@@ -1,0 +1,10 @@
+--- a/lib/nottui/nottui.ml
++++ b/lib/nottui/nottui.ml
+@@ -561,6 +561,7 @@ struct
+         end
+       | `Release ->
+         release_grab t x y; true
++      | `Hover -> false
+     then `Handled
+     else `Unhandled
+ 

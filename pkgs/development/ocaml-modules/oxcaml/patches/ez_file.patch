@@ -1,0 +1,17 @@
+--- a/src/ez_file/fileString.ml
++++ b/src/ez_file/fileString.ml
+@@ -164,10 +164,10 @@ module Directory_operations = FileDirMaker.Make(struct
+     let dirname = dirname
+     let basename = basename
+ 
+-    let rmdir = MinUnix.rmdir
+-    let lstat = MinUnix.lstat
+-    let stat = MinUnix.stat
+-    let mkdir = MinUnix.mkdir
++    let rmdir x = MinUnix.rmdir x
++    let lstat x = MinUnix.lstat x
++    let stat x = MinUnix.stat x
++    let mkdir x p = MinUnix.mkdir x p
+ 
+     let remove = Sys.remove
+     let readdir = Sys.readdir

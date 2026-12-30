@@ -1,0 +1,26 @@
+--- a/elina_auxiliary/elina_config.h
++++ b/elina_auxiliary/elina_config.h
+@@ -36,9 +36,7 @@ extern "C" {
+ 
+ #ifndef HAS_BOOL
+ #define HAS_BOOL
+-typedef char bool;
+-static const bool false = 0;
+-static const bool true  = 1;
++#include <stdbool.h>
+ #endif
+ 
+ #if !(defined __USE_SVID || defined __USE_BSD || defined __USE_XOPEN_EXTENDED || defined __APPLE__ || defined __CYGWIN__)
+--- a/elina_poly/opt_pk_config.h
++++ b/elina_poly/opt_pk_config.h
+@@ -43,9 +43,7 @@ extern "C" {
+ 
+ #ifndef HAS_BOOL
+ #define HAS_BOOL
+-typedef char bool;
+-static const bool false = 0;
+-static const bool true  = 1;
++#include <stdbool.h>
+ #endif
+ 
+ #define opt_numint_t long long int

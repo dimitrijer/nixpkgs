@@ -1,0 +1,22 @@
+--- a/vendor/multipart_form/lib/multipart_form.ml
++++ b/vendor/multipart_form/lib/multipart_form.ml
+@@ -86,7 +86,8 @@ module B64 = struct
+           Base64_rfc2045.src dec chunk 0 (Bytes.length chunk) ;
+           advance 1 *> commit *> m in
+ 
+-    Unsafe.take_while (( <> ) end_of_body.[0]) Bigstringaf.substring
++    Unsafe.take_while (( <> ) end_of_body.[0]) (fun ba ~off ~len ->
++        Bigstringaf.substring ba ~off ~len)
+     >>= fun chunk ->
+     let rec go () =
+       match Base64_rfc2045.decode dec with
+@@ -305,7 +306,8 @@ module QP = struct
+           advance 1 *> commit *> m in
+ 
+     (* take while we did not discover the first byte of [end_of_body]. *)
+-    Unsafe.take_while (( <> ) end_of_body.[0]) Bigstringaf.substring
++    Unsafe.take_while (( <> ) end_of_body.[0]) (fun ba ~off ~len ->
++        Bigstringaf.substring ba ~off ~len)
+     >>= fun chunk ->
+     (* start to know what we need to do with [pecu]. *)
+     let rec go () =

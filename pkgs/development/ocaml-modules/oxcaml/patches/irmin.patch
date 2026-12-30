@@ -1,0 +1,44 @@
+--- a/src/irmin-chunk/irmin_chunk.ml
++++ b/src/irmin-chunk/irmin_chunk.ml
+@@ -97,7 +97,7 @@ module Chunk (H : Irmin.Hash.S) = struct
+   let to_string t =
+     let buf = Bytes.make t.len '\000' in
+     let b = Buffer.create t.len in
+-    encode_bin_value t.v (Buffer.add_string b);
++    encode_bin_value t.v (fun x -> Buffer.add_string b x);
+     let s = Buffer.contents b in
+     Bytes.blit_string s 0 buf 0 (String.length s);
+     Bytes.unsafe_to_string buf
+--- a/src/irmin-pack/inode.ml
++++ b/src/irmin-pack/inode.ml
+@@ -421,7 +421,7 @@ struct
+           encode_bin_v v f
+       | None ->
+           let buf = Buffer.create 1024 in
+-          encode_bin_v v (Buffer.add_string buf);
++          encode_bin_v v (fun x -> Buffer.add_string buf x);
+           let length = Buffer.length buf in
+           tv.length <- length;
+           encode_bin_kind kind f;
+--- a/src/irmin-test/store.ml
++++ b/src/irmin-test/store.ml
+@@ -2340,7 +2340,7 @@ module Make (S : Generic_key) = struct
+       let f = Irmin.Type.(pre_hash ty |> unstage) in
+       fun x ->
+         let buf = Buffer.create 0 in
+-        f x (Buffer.add_string buf);
++        f x (fun x -> Buffer.add_string buf x);
+         Buffer.contents buf
+     in
+     let rec add_entries acc = function
+--- a/test/irmin-git/test_git.ml
++++ b/test/irmin-git/test_git.ml
+@@ -181,7 +181,7 @@ let bin_string = Alcotest.testable (Fmt.fmt "%S") ( = )
+ let pre_hash t v =
+   let buf = Buffer.create 13 in
+   let pre_hash = Irmin.Type.(unstage (pre_hash t)) in
+-  pre_hash v (Buffer.add_string buf);
++  pre_hash v (fun s -> Buffer.add_string buf s);
+   Buffer.contents buf
+ 
+ let test_blobs (module S : S) =

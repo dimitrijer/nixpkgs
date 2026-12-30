@@ -1,0 +1,96 @@
+--- a/lib/b64.ml
++++ b/lib/b64.ml
+@@ -36,7 +36,7 @@ let rec decode ~write_data dec =
+ 
+ let check_end_of_body end_of_body =
+   let len = String.length end_of_body in
+-  Unsafe.peek len Bigstringaf.substring >>| String.equal end_of_body
++  Unsafe.peek len (fun ba ~off ~len -> Bigstringaf.substring ba ~off ~len) >>| String.equal end_of_body
+ 
+ let rec choose ~write_data end_of_body dec chunk = function
+   | true -> (
+@@ -60,7 +60,7 @@ and parser ~write_data end_of_body dec =
+       available >>= function
+       | 0 -> peek_char *> parser ~write_data end_of_body dec
+       | len -> (
+-          Unsafe.peek len Bigstringaf.sub >>= fun chunk ->
++          Unsafe.peek len (fun ba ~off ~len -> Bigstringaf.sub ba ~off ~len) >>= fun chunk ->
+           match index chunk end_of_body.[0] with
+           | pos ->
+               let tmp = Bytes.create (pos + 1) in
+@@ -105,7 +105,7 @@ let rec parser ~write_data dec =
+           commit *> parser ~write_data dec
+       | Some _ ->
+           available >>= fun len ->
+-          Unsafe.take len Bigstringaf.substring >>= fun str ->
++          Unsafe.take len (fun ba ~off ~len -> Bigstringaf.substring ba ~off ~len) >>= fun str ->
+           Base64_rfc2045.src dec (Bytes.unsafe_of_string str) 0 len;
+           commit *> parser ~write_data dec)
+ 
+--- a/lib/mail.ml
++++ b/lib/mail.ml
+@@ -13,7 +13,7 @@ let parser ~write_data end_of_body =
+   let open Angstrom in
+   let check_end_of_body =
+     let len = String.length end_of_body in
+-    Unsafe.peek len Bigstringaf.substring >>| String.equal end_of_body
++    Unsafe.peek len (fun ba ~off ~len -> Bigstringaf.substring ba ~off ~len) >>| String.equal end_of_body
+   in
+ 
+   fix @@ fun m ->
+@@ -30,7 +30,7 @@ let parser ~write_data end_of_body =
+   available >>= function
+   | 0 -> peek_char *> m
+   | len -> (
+-      Unsafe.peek len Bigstringaf.sub >>= fun chunk ->
++      Unsafe.peek len (fun ba ~off ~len -> Bigstringaf.sub ba ~off ~len) >>= fun chunk ->
+       match index chunk end_of_body.[0] with
+       | pos ->
+           let tmp = Bytes.create (pos + 1) in
+@@ -43,7 +43,7 @@ let parser ~write_data end_of_body =
+ 
+ let with_buffer end_of_body =
+   let buf = Buffer.create 0x100 in
+-  let write_data = Buffer.add_string buf in
++  let write_data s = Buffer.add_string buf s in
+   let open Angstrom in
+   parser ~write_data end_of_body >>| fun () -> Buffer.contents buf
+ 
+@@ -73,7 +73,7 @@ let heavy_octet boundary header =
+         Buffer.add_string buf line;
+         Buffer.add_string buf "\n"
+       in
+-      let write_data = Buffer.add_string buf in
++      let write_data s = Buffer.add_string buf s in
+       (match Header.content_encoding header with
+       | `Quoted_printable ->
+           Quoted_printable.to_end_of_input ~write_data ~write_line
+--- a/lib/quoted_printable.ml
++++ b/lib/quoted_printable.ml
+@@ -40,7 +40,7 @@ let rec decode ~write_data ~write_line dec =
+ 
+ let check_end_of_body end_of_body =
+   let len = String.length end_of_body in
+-  Unsafe.peek len Bigstringaf.substring >>| fun str ->
++  Unsafe.peek len (fun ba ~off ~len -> Bigstringaf.substring ba ~off ~len) >>| fun str ->
+   String.equal end_of_body str
+ 
+ let rec choose ~write_data ~write_line end_of_body dec chunk = function
+@@ -71,7 +71,7 @@ and parser ~write_data ~write_line end_of_body dec =
+       available >>= function
+       | 0 -> peek_char *> parser ~write_data ~write_line end_of_body dec
+       | len -> (
+-          Unsafe.peek len Bigstringaf.sub >>= fun chunk ->
++          Unsafe.peek len (fun ba ~off ~len -> Bigstringaf.sub ba ~off ~len) >>= fun chunk ->
+           match index chunk end_of_body.[0] with
+           | pos ->
+               let tmp = Bytes.create (pos + 1) in
+@@ -125,7 +125,7 @@ let rec parser ~write_data ~write_line dec =
+           commit
+       | Some _ ->
+           available >>= fun len ->
+-          Unsafe.take len Bigstringaf.substring >>= fun str ->
++          Unsafe.take len (fun ba ~off ~len -> Bigstringaf.substring ba ~off ~len) >>= fun str ->
+           Pecu.src dec (Bytes.unsafe_of_string str) 0 len;
+           commit *> parser ~write_data ~write_line dec)
+ 

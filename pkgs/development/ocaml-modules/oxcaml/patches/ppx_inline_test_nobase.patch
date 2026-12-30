@@ -1,0 +1,11 @@
+--- a/src/ppx_inline_test.ml
++++ b/src/ppx_inline_test.ml
+@@ -77,7 +77,7 @@ let maybe_drop loc code =
+ 
+ let rec short_desc_of_expr ~max_len e =
+   match e.pexp_desc with
+-  | Pexp_let (_, _, e) | Pexp_letmodule (_, _, e) -> short_desc_of_expr ~max_len e
++  | Pexp_let (_, _, _, e) | Pexp_letmodule (_, _, e) -> short_desc_of_expr ~max_len e
+   | _ ->
+     let s = Pprintast.string_of_expression e in
+     let res =

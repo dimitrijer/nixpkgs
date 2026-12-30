@@ -1,0 +1,19 @@
+--- a/dune
++++ b/dune
+@@ -1,4 +1,4 @@
+ (executable
+   (name ocaml_print_intf)
+   (public_name ocaml-print-intf)
+-  (libraries bos compiler-libs.common dune-build-info))
++  (libraries bos compiler-libs.common compiler-libs.frontend dune-build-info))
+--- a/ocaml_print_intf.ml
++++ b/ocaml_print_intf.ml
+@@ -54,7 +54,7 @@ let build_cmi file =
+ 
+ let print_intf f =
+   let {Cmi_format.cmi_sign;_} = Cmi_format.read_cmi f in
+-  Printtyp.signature std_formatter cmi_sign;
++  Printtyp.signature std_formatter (fst cmi_sign);
+   print_flush ();
+   print_newline ();
+   flush stdout

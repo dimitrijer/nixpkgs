@@ -1,0 +1,26 @@
+--- a/src/fq.ml
++++ b/src/fq.ml
+@@ -90,8 +90,8 @@ module Fq = struct
+   let rec random ?state () =
+     let random_int =
+       match state with
+-      | None -> Random.int
+-      | Some state -> Random.State.int state
++      | None -> fun n -> Random.int n
++      | Some state -> fun n -> Random.State.int state n
+     in
+     let random_bytes =
+       Bytes.init size_in_bytes (fun _ -> char_of_int @@ random_int 256)
+--- a/src/fr.ml
++++ b/src/fr.ml
+@@ -151,8 +151,8 @@ module Fr = struct
+   let rec random ?state () =
+     let random_int =
+       match state with
+-      | None -> Random.int
+-      | Some state -> Random.State.int state
++      | None -> fun n -> Random.int n
++      | Some state -> fun n -> Random.State.int state n
+     in
+     let random_bytes =
+       Bytes.init size_in_bytes (fun _ -> char_of_int @@ random_int 256)

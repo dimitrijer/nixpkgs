@@ -1,0 +1,22 @@
+--- a/pdfops.ml
++++ b/pdfops.ml
+@@ -294,7 +294,7 @@ let string_of_lexeme = function
+             if filterspecial filters then "" else " "
+         in
+           Buffer.clear b;
+-          iter (Buffer.add_string b) ["BI\n"; dict_string'; " ID"; space; string_of_bytes data; "\nEI\n"];
++          iter (fun s -> Buffer.add_string b s) ["BI\n"; dict_string'; " ID"; space; string_of_bytes data; "\nEI\n"];
+           Buffer.contents b
+ 
+ let b = Buffer.create 30
+--- a/pdfutil.ml
++++ b/pdfutil.ml
+@@ -550,7 +550,7 @@ let pairs l =
+     pairs_inner [] l
+ 
+ (* Predicate to test if [x] is a member of a list. *)
+-let mem = List.mem
++let mem x l = List.mem x l
+ 
+ (* The same, with reversed arguments. *)
+ let mem' l x = mem x l

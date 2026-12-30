@@ -1,0 +1,40 @@
+--- a/src/lib/expander/expander.ml
++++ b/src/lib/expander/expander.ml
+@@ -22,7 +22,7 @@ let mk
+       ?monad ?monad_error
+       ?mk_return ?mk_bind ?mk_fail ?mk_catch
+       ~loc e1 e2 e3
+-  | Pexp_let (rf, vbs, e) ->
++  | Pexp_let (Immutable, rf, vbs, e) ->
+     LetExpander.mk
+       ?monad ?monad_error
+       ?mk_return ?mk_bind ?mk_fail ?mk_catch
+--- a/src/lib/helpers.ml
++++ b/src/lib/helpers.ml
+@@ -40,7 +40,7 @@ let add_catchall_if_needed ~loc ?mk_return cases =
+     let rec is_pat_catchall pat =
+       match pat.ppat_desc with
+       | Ppat_any | Ppat_var _ -> true
+-      | Ppat_alias (pat, _) | Ppat_constraint (pat,_) -> is_pat_catchall pat
++      | Ppat_alias (pat, _) | Ppat_constraint (pat, _, _) -> is_pat_catchall pat
+       | _ -> false
+     in
+     case.pc_guard = None
+--- a/src/ppx/do/ppx_monad_ppx_do.ml
++++ b/src/ppx/do/ppx_monad_ppx_do.ml
+@@ -6,13 +6,13 @@ let rec expression_to_pattern expression =
+   match expression.pexp_desc with
+   | Pexp_ident {txt=Lident "__"; _} -> Pat.any ~loc ()
+   | Pexp_ident {txt=Lident id; _} -> Pat.var ~loc {txt=id; loc}
+-  | Pexp_tuple expressions -> Pat.tuple (List.map expression_to_pattern expressions)
++  | Pexp_tuple expressions -> Pat.tuple (List.map (fun (_, e) -> expression_to_pattern e) expressions)
+   (* FIXME: record (including _) *)
+   | _ -> Location.raise_errorf ~loc "unsupported pattern in do notation"
+ 
+ let expander ~bind ~loc =
+   let rec expander = function
+-    | [%expr [%e? {pexp_desc=Pexp_setinstvar (x, e);_}]; [%e? next]] -> (* x <- e; next *)
++    | [%expr [%e? {pexp_desc=Pexp_setvar (x, e);_}]; [%e? next]] -> (* x <- e; next *)
+       [%expr [%e bind] [%e e] (fun [%p Pat.var x] -> [%e expander next])]
+     | [%expr [%e? x] <-- [%e? e]; [%e? next]] ->
+       let x = expression_to_pattern x in

@@ -1,0 +1,11 @@
+--- a/atdgen/src/oj_emit.ml
++++ b/atdgen/src/oj_emit.ml
+@@ -1337,7 +1337,7 @@ let make_ml
+ let make_extra_generic_modules definitions =
+   let ml = Buffer.create 42 in
+   let mli = Buffer.create 42 in
+-  let oof buf fmt = Format.kasprintf (Buffer.add_string buf) fmt in
++  let oof buf fmt = Format.kasprintf (fun x -> Buffer.add_string buf x) fmt in
+   let mlf fmt = oof ml fmt in
+   let mlif fmt = oof mli fmt in
+   let bothf fmt=

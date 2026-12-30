@@ -1,0 +1,14 @@
+--- a/parsers/c/lib/parser/C_print.ml
++++ b/parsers/c/lib/parser/C_print.ml
+@@ -47,9 +47,9 @@ let print_scope = false
+ 
+ let bp = Printf.bprintf
+ 
+-let bp_str = Buffer.add_string
++let bp_str buf s = Buffer.add_string buf s
+ 
+-let bp_char = Buffer.add_char
++let bp_char buf c = Buffer.add_char buf c
+         
+ let bp_option none f buf a =
+   match a with

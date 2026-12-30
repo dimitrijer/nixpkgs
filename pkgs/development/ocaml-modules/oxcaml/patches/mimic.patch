@@ -1,0 +1,11 @@
+--- a/lib/implicit.ml
++++ b/lib/implicit.ml
+@@ -35,7 +35,7 @@ module Tbl = struct
+     let size = power_2_above 16 size in
+     { size = 0; data = Array.make size Empty; last_k = 0; last_v = epsilon }
+ 
+-  external caml_hash : int -> int -> int -> 'a -> int = "caml_hash" [@@noalloc]
++  external caml_hash : int -> int -> int -> 'a -> int = "caml_hash_exn" [@@noalloc]
+ 
+   let hash v = caml_hash 10 100 0 v
+ 

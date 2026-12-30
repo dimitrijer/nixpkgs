@@ -1,0 +1,152 @@
+--- a/ppx/native/common/ppx_deriving_json_common.ml
++++ b/ppx/native/common/ppx_deriving_json_common.ml
+@@ -107,8 +107,8 @@ let expand_via ~what ~through make ~ctxt (rec_flag, tds) =
+     in
+     let name_of_td_param idx (ty, _) =
+       match ty.ptyp_desc with
+-      | Ptyp_any -> Printf.sprintf "_%d" idx
+-      | Ptyp_var name -> name
++      | Ptyp_any _ -> Printf.sprintf "_%d" idx
++      | Ptyp_var (name, _) -> name
+       | _ ->
+           Location.raise_errorf ~loc:ty.ptyp_loc
+             "unsupported type parameter"
+--- a/ppx/native/common/ppx_deriving_tools.ml
++++ b/ppx/native/common/ppx_deriving_tools.ml
+@@ -90,7 +90,7 @@ class virtual deriving =
+     method virtual sig_type_decl
+         : ctxt:Expansion_context.Deriver.t ->
+           rec_flag * type_declaration list ->
+-          signature
++          signature_item list
+   end
+ 
+ let register ?deps deriving =
+@@ -119,7 +119,8 @@ module Schema = struct
+   let repr_row_field field =
+     match field.prf_desc with
+     | Rtag (id, _, []) -> `Rtag (id, [])
+-    | Rtag (id, _, [ { ptyp_desc = Ptyp_tuple ts; _ } ]) -> `Rtag (id, ts)
++    | Rtag (id, _, [ { ptyp_desc = Ptyp_tuple ts; _ } ]) ->
++        `Rtag (id, List.map ts ~f:snd)
+     | Rtag (id, _, [ t ]) -> `Rtag (id, [ t ])
+     | Rtag (_, _, _ :: _) ->
+         not_supported ~loc:field.prf_loc
+@@ -132,19 +133,20 @@ module Schema = struct
+   let repr_core_type ty =
+     let loc = ty.ptyp_loc in
+     match ty.ptyp_desc with
+-    | Ptyp_tuple ts -> `Ptyp_tuple ts
++    | Ptyp_tuple ts -> `Ptyp_tuple (List.map ts ~f:snd)
+     | Ptyp_constr (id, ts) -> `Ptyp_constr (id, ts)
+-    | Ptyp_var txt -> `Ptyp_var { txt; loc = ty.ptyp_loc }
++    | Ptyp_var (txt, _) -> `Ptyp_var { txt; loc = ty.ptyp_loc }
+     | Ptyp_variant (fs, Closed, None) -> `Ptyp_variant fs
+     | Ptyp_variant _ -> not_supported ~loc "non closed polyvariants"
+     | Ptyp_arrow _ -> not_supported ~loc "function types"
+-    | Ptyp_any -> not_supported ~loc "type placeholders"
++    | Ptyp_any _ -> not_supported ~loc "type placeholders"
+     | Ptyp_object _ -> not_supported ~loc "object types"
+     | Ptyp_class _ -> not_supported ~loc "class types"
+     | Ptyp_poly _ -> not_supported ~loc "polymorphic type expressions"
+     | Ptyp_package _ -> not_supported ~loc "packaged module types"
+     | Ptyp_extension _ -> not_supported ~loc "extension nodes"
+     | Ptyp_alias _ -> not_supported ~loc "type aliases"
++    | _ -> not_supported ~loc "this type"
+ 
+   let repr_type_declaration td =
+     let loc = td.ptype_loc in
+@@ -154,6 +156,7 @@ module Schema = struct
+     | Ptype_variant ctors, _ -> `Ptype_variant ctors
+     | Ptype_record fs, _ -> `Ptype_record fs
+     | Ptype_open, _ -> not_supported ~loc "open types"
++    | _ -> not_supported ~loc "this type"
+ 
+   let gen_type_ascription (td : type_declaration) =
+     let loc = td.ptype_loc in
+@@ -161,8 +164,8 @@ module Schema = struct
+       { loc; txt = lident td.ptype_name.txt }
+       (List.map td.ptype_params ~f:(fun (p, _) ->
+            match p.ptyp_desc with
+-           | Ptyp_var name -> ptyp_var ~loc name
+-           | Ptyp_any -> ptyp_any ~loc
++           | Ptyp_var (name, _) -> ptyp_var ~loc name
++           | Ptyp_any _ -> ptyp_any ~loc
+            | _ ->
+                Location.raise_errorf ~loc
+                  "this cannot be a type parameter"))
+@@ -179,7 +182,7 @@ module Schema = struct
+               let loc = t.ptyp_loc in
+               let name =
+                 match t.ptyp_desc with
+-                | Ptyp_var txt -> { txt; loc }
++                | Ptyp_var (txt, _) -> { txt; loc }
+                 | _ ->
+                     Location.raise_errorf ~loc
+                       "type variable is not a variable"
+@@ -267,8 +270,8 @@ module Schema = struct
+         let rev_params =
+           List.rev_map td.ptype_params ~f:(fun (t, _) ->
+               match t.ptyp_desc with
+-              | Ptyp_var txt -> { txt; loc = t.ptyp_loc }
+-              | Ptyp_any ->
++              | Ptyp_var (txt, _) -> { txt; loc = t.ptyp_loc }
++              | Ptyp_any _ ->
+                   { txt = gen_symbol ~prefix:"_" (); loc = t.ptyp_loc }
+               | _ ->
+                   Location.raise_errorf ~loc
+@@ -322,7 +325,7 @@ module Schema = struct
+       method sig_type_decl :
+           ctxt:Expansion_context.Deriver.t ->
+           rec_flag * type_declaration list ->
+-          signature =
++          signature_item list =
+         derive_sig_type_decl ~derive_t:self#t
+           ~derive_label:self#derive_type_decl_label
+     end
+@@ -452,6 +455,7 @@ module Conv = struct
+                    in
+                    next, t :: cases
+                | Pcstr_tuple ts ->
++                   let ts = List.map ts ~f:(fun arg -> arg.pca_type) in
+                    let case =
+                      let t =
+                        { tpl_loc = loc; tpl_types = ts; tpl_ctx = ctx }
+@@ -613,6 +617,7 @@ module Conv = struct
+                      (make n) t
+                    :: next
+                | Pcstr_tuple ts ->
++                   let ts = List.map ts ~f:(fun arg -> arg.pca_type) in
+                    let t =
+                      let t =
+                        { tpl_loc = loc; tpl_types = ts; tpl_ctx = ctx }
+@@ -736,6 +741,7 @@ module Conv = struct
+                     --> derive_of_variant_case self#derive_of_core_type t
+                           es
+                 | Pcstr_tuple ts ->
++                   let ts = List.map ts ~f:(fun arg -> arg.pca_type) in
+                     let arity = List.length ts in
+                     let t =
+                       let t =
+--- a/ppx/native/common/ppx_deriving_tools.mli
++++ b/ppx/native/common/ppx_deriving_tools.mli
+@@ -21,7 +21,7 @@ class virtual deriving : object
+   method virtual sig_type_decl :
+     ctxt:Expansion_context.Deriver.t ->
+     rec_flag * type_declaration list ->
+-    signature
++    signature_item list
+ end
+ 
+ val register : ?deps:Deriving.t list -> deriving -> Deriving.t
+--- a/src/errors.ml
++++ b/src/errors.ml
+@@ -6,7 +6,7 @@ exception Of_json_error of of_json_error
+ 
+ let with_buffer f =
+   let buffer = Buffer.create 1 in
+-  f (Buffer.add_string buffer);
++  f (fun s -> Buffer.add_string buffer s);
+   Buffer.contents buffer
+ 
+ let iteri_last f li =

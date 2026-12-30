@@ -1,0 +1,164 @@
+--- a/src/ppx/dune
++++ b/src/ppx/dune
+@@ -38,7 +38,7 @@
+  (modules ppx_eliom_utils)
+  (preprocess
+   (pps ppxlib.metaquot ppx_optcomp_light))
+- (libraries ppxlib))
++ (libraries compiler-libs.frontend ppxlib))
+ 
+ (executable
+  (name ppx_eliom_server_ex)
+--- a/src/ppx/ppx_eliom_utils.ml
++++ b/src/ppx/ppx_eliom_utils.ml
+@@ -225,8 +225,8 @@ module Mli = struct
+ 
+       method! core_type ty =
+         match ty.ptyp_desc with
+-        | Ptyp_var var when has_pfix var ->
+-            super#core_type {ty with ptyp_desc = Ptyp_var (rename var)}
++        | Ptyp_var (var, jkind) when has_pfix var ->
++            super#core_type {ty with ptyp_desc = Ptyp_var (rename var, jkind)}
+         | _ -> super#core_type ty
+     end
+       #core_type
+@@ -281,7 +281,7 @@ module Mli = struct
+         | Some (s, typ) -> Hashtbl.add h s typ
+         | None -> ()
+       in
+-      List.iter f items; h
++      List.iter f items.psg_items; h
+     with Sys_error s ->
+       Location.raise_errorf ~loc:(Location.in_file file)
+         "Eliom: Error while loading types: %s" s
+@@ -342,7 +342,7 @@ module Cmo = struct
+             "Eliom: Error while loading types: not an object file";
+         let cu_pos = input_binary_int ic in
+         seek_in ic cu_pos;
+-        let cu = (input_value ic : compilation_unit) in
++        let cu = (input_value ic : compilation_unit_descr) in
+         if cu.cu_debug = 0
+         then
+           Location.raise_errorf ~loc:(Location.in_file file)
+@@ -401,7 +401,8 @@ module Cmo = struct
+       | ((Otyp_alias {aliased; _}) [@if ocaml_version >= (5, 1, 0)]) ->
+           go acc aliased
+       | ((Otyp_alias (ty, _)) [@if ocaml_version < (5, 1, 0)]) -> go acc ty
+-      | Otyp_arrow (_, ty1, ty2) -> go (go acc ty1) ty2
++      | Otyp_arrow (_, _, ty1, ty2) -> go (go acc ty1) ty2
++      | Otyp_ret (_, ty) | Otyp_mod (ty, _) | Otyp_jkind_annot (ty, _) -> go acc ty
+       | ((Otyp_tuple tyl) [@if ocaml_version >= (5, 4, 0)]) ->
+           List.fold_left (fun acc (_, ty) -> go acc ty) acc tyl
+       | ((Otyp_tuple tyl) [@if ocaml_version < (5, 4, 0)]) ->
+@@ -452,12 +453,14 @@ module Cmo = struct
+     let rec type_of_out_type ty =
+       match ty with
+       | Otyp_var (_, s) -> Typ.var ~loc (var s)
+-      | ((Otyp_arrow (lab, ty1, ty2)) [@if ocaml_version >= (5, 2, 0)]) ->
++      | Otyp_ret (_, ty) | Otyp_mod (ty, _) | Otyp_jkind_annot (ty, _) ->
++          type_of_out_type ty
++      | ((Otyp_arrow (lab, _, ty1, ty2)) [@if ocaml_version >= (5, 2, 0)]) ->
+           let lab =
+             match lab with
+-            | Nolabel -> Nolabel
+-            | Labelled lab -> Labelled lab
+-            | Optional lab -> Optional lab
++            | Nolabel -> Asttypes.Nolabel
++            | Labelled lab | Position lab -> Asttypes.Labelled lab
++            | Optional lab -> Asttypes.Optional lab
+           in
+           Typ.arrow ~loc lab (type_of_out_type ty1) (type_of_out_type ty2)
+       | ((Otyp_arrow (lab, ty1, ty2)) [@if ocaml_version < (5, 2, 0)]) ->
+@@ -553,7 +556,7 @@ module Cmo = struct
+           Typ.variant ~loc row_fields (if closed then Closed else Open) tags
+       | Otyp_poly (sl, ty) ->
+           Typ.poly ~loc
+-            (List.map (fun v -> mkloc (var v) loc) sl)
++            (List.map (fun (v, _) -> mkloc (var v) loc) sl)
+             (type_of_out_type ty)
+       | ((Otyp_external _) [@if ocaml_version >= (5, 5, 0)]) -> assert false
+       | ((Otyp_functor _) [@if ocaml_version >= (5, 5, 0)]) -> assert false
+@@ -714,11 +717,10 @@ module Cannot_have_fragment = struct
+   let rec expression e =
+     match e.pexp_desc with
+     | Pexp_ident _ | Pexp_constant _ | Pexp_function _ | Pexp_lazy _ -> true
+-    | ((Pexp_fun _) [@if ast_version < 502]) -> true
+-    | Pexp_newtype (_, e)
++    | Pexp_newtype (_, _, e)
+     | Pexp_assert e
+     | Pexp_field (e, _)
+-    | Pexp_constraint (e, _)
++    | Pexp_constraint (e, _, _)
+     | Pexp_coerce (e, _, _)
+     | Pexp_poly (e, _)
+     | Pexp_try (e, _) ->
+@@ -727,19 +729,20 @@ module Cannot_have_fragment = struct
+         expression b && expression e1 && opt_forall expression e2
+     | Pexp_sequence (e1, e2) | Pexp_setfield (e1, _, e2) ->
+         expression e1 && expression e2
+-    | Pexp_array l | Pexp_tuple l -> List.for_all expression l
++    | Pexp_array (_, l) -> List.for_all expression l
++    | Pexp_tuple l -> List.for_all (fun (_, e) -> expression e) l
+     | Pexp_record (l, e) ->
+         let p x = expression @@ snd x in
+         opt_forall expression e && List.for_all p l
+     | Pexp_construct (_, e) | Pexp_variant (_, e) -> opt_forall expression e
+-    | Pexp_let (_, l, e) -> vb_forall expression l && expression e
++    | Pexp_let (_, _, l, e) -> vb_forall expression l && expression e
+     | Pexp_open (i, e) -> module_expr i.popen_expr && expression e
+     | Pexp_letmodule (_, me, e) -> module_expr me && expression e
+     (* We could be more precise on those constructs *)
+     | Pexp_object _ | Pexp_while _ | Pexp_for _ | Pexp_match _ | Pexp_pack _ ->
+         false
+     (* We can't say more using syntactic information. *)
+-    | Pexp_extension _ | Pexp_send _ | Pexp_new _ | Pexp_setinstvar _
++    | Pexp_extension _ | Pexp_send _ | Pexp_new _ | Pexp_setvar _
+     | Pexp_override _ | Pexp_apply _ | _ ->
+         false
+ 
+@@ -748,7 +751,7 @@ module Cannot_have_fragment = struct
+     | Pmod_ident l -> longident l.txt
+     | Pmod_functor _ -> true
+     | Pmod_unpack e -> expression e
+-    | Pmod_constraint (e, _) -> module_expr e
++    | Pmod_constraint (e, _, _) -> module_expr e
+     | Pmod_structure l -> List.for_all structure_item l
+     | Pmod_apply _ | _ -> false
+ 
+@@ -1040,7 +1043,7 @@ module Make (Pass : Pass) = struct
+       | Psig_extension (({txt; _}, PSig sigs), _)
+         when is_annotation txt ["shared"; "client"; "server"] ->
+           let c = Context.of_string txt in
+-          List.concat_map (dispatch_sig c) sigs
++          List.concat_map (dispatch_sig c) sigs.psg_items
+       | Psig_extension (({txt; _}, PStr strs), _)
+         when is_annotation txt ["shared"; "client"; "server"] ->
+           let msg =
+@@ -1072,10 +1075,10 @@ module Make (Pass : Pass) = struct
+         | _ -> toplevel_structure c s
+ 
+       method! signature s =
+-        match s with
++        match s.psg_items with
+         | [] -> s
+         | {psig_loc; _} :: _ when is_plain_ocaml psig_loc.loc_start.pos_fname ->
+             s
+-        | _ -> toplevel_signature c s
++        | items -> {s with psg_items = toplevel_signature c items}
+     end
+ end
+--- a/src/ppx/ppx_optcomp_light/ppx_optcomp_light.ml
++++ b/src/ppx/ppx_optcomp_light/ppx_optcomp_light.ml
+@@ -384,6 +384,12 @@ let traverse =
+       in
+       super#cases cases
+ 
++    (* OxCaml's ppxlib does not go through [cases] here. *)
++    method! function_body = function
++      | Pfunction_cases (cases, loc, attrs) ->
++          Pfunction_cases (self#cases cases, loc, self#attributes attrs)
++      | body -> super#function_body body
++
+     method! signature_item item =
+       let item = super#signature_item item in
+       match item.psig_desc with

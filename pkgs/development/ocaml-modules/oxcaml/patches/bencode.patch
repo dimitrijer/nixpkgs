@@ -1,0 +1,11 @@
+--- a/lib/bencode_token.ml
++++ b/lib/bencode_token.ml
+@@ -27,7 +27,7 @@ module Encode = struct
+   }
+ 
+   let to_buf b = {
+-    str = Buffer.add_string b;
++    str = (fun s -> Buffer.add_string b s);
+     chr = (fun c -> Buffer.add_char b c);
+   }
+ 

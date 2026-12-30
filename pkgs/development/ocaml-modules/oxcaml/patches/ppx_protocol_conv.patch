@@ -1,0 +1,197 @@
+--- a/ppx/ppx_protocol_conv.ml
++++ b/ppx/ppx_protocol_conv.ml
+@@ -3,6 +3,10 @@ open Ast_builder.Default
+ open !Printf
+ open Base
+ 
++let pcstr_tuple core_types =
++  let arg pca_type = { pca_type; pca_modalities = []; pca_loc = pca_type.ptyp_loc } in
++  Pcstr_tuple (List.map ~f:arg core_types)
++
+ type t = {
+   driver: longident;
+   field_key:     (label_declaration, string) Attribute.t;
+@@ -249,7 +253,8 @@ and serialize_variant t ~loc type_ ~name ~alias pcstr  =
+     let rhs = pexp_apply ~loc (pexp_ident_string_loc f_name) [Nolabel, pexp_tuple ~loc (List.map ~f:snd args)] in
+     let binding = value_binding ~loc ~pat:{ppat_desc = Ppat_var f_name; ppat_loc = loc; ppat_attributes=[]; ppat_loc_stack=[]} ~expr:f in
+     binding, case ~lhs ~guard:None ~rhs
+-  | Pcstr_tuple core_types ->
++  | Pcstr_tuple args ->
++    let core_types = List.map ~f:(fun arg -> arg.pca_type) args in
+     let f_name = { loc; txt = sprintf "_%s_of_tuple" name } in
+     let f =
+       let spec =
+@@ -327,7 +332,7 @@ and serialize_expr_of_type_descr t ~loc = function
+     pexp_apply ~loc func args
+ 
+   | Ptyp_tuple core_types ->
+-    serialize_tuple ~loc t core_types
++    serialize_tuple ~loc t (List.map ~f:snd core_types)
+   | Ptyp_poly _      -> raise_errorf ~loc "Polymorphic variants not supported"
+   | Ptyp_variant (rows, _closed, None) ->
+     test_row_mapping t rows;
+@@ -339,21 +344,21 @@ and serialize_expr_of_type_descr t ~loc = function
+               | Some key -> key
+               | None -> name.txt
+             in
+-            serialize_variant t ~loc `Variant ~name:name.txt ~alias (Pcstr_tuple core_types)
++            serialize_variant t ~loc `Variant ~name:name.txt ~alias (pcstr_tuple core_types)
+         ) rows
+       |> List.unzip
+     in
+     pexp_let ~loc Nonrecursive bindings @@ pexp_function_cases ~loc cases
+-  | Ptyp_var core_type ->
++  | Ptyp_var (core_type, _) ->
+     pexp_ident ~loc { loc; txt = Lident ( sprintf "__param_to_%s" core_type) }
+   | Ptyp_arrow _ -> raise_errorf ~loc "Functions not supported"
+   | Ptyp_variant _
+-  | Ptyp_any
++  | Ptyp_any _
+   | Ptyp_object _
+   | Ptyp_class _
+   | Ptyp_alias _
+   | Ptyp_package _
+-  | Ptyp_open _
++  | Ptyp_of_kind _
+   | Ptyp_extension _ -> raise_errorf ~loc "Unsupported type descr"
+ 
+ 
+@@ -422,7 +427,8 @@ and deserialize_variant t ~loc type_ ~name pcstrs =
+         let constr = [%expr fun x -> x] in
+         spec, constr
+     | Pcstr_tuple [] -> [%expr Protocol_conv.Runtime.Tuple_in.Nil], pexp_constr ~loc name None
+-    | Pcstr_tuple core_types ->
++    | Pcstr_tuple args ->
++      let core_types = List.map ~f:(fun arg -> arg.pca_type) args in
+       let spec =
+         List.map ~f:(fun ct -> deserialize_expr_of_type_descr t ~loc ct.ptyp_desc) core_types
+         |> slist_expr ~loc
+@@ -499,7 +505,7 @@ and deserialize_expr_of_type_descr t ~loc = function
+     pexp_apply ~loc func args
+ 
+   | Ptyp_tuple cts ->
+-    let (spec, constructor) = deserialize_tuple t ~constr:Fn.id ~loc cts in
++    let (spec, constructor) = deserialize_tuple t ~constr:Fn.id ~loc (List.map ~f:snd cts) in
+     [%expr
+       let spec = Protocol_conv.Runtime.Tuple_in.([%e spec ]) in
+       let constructor = [%e constructor] in
+@@ -519,7 +525,7 @@ and deserialize_expr_of_type_descr t ~loc = function
+           | Some key -> key
+           | None -> name.txt
+         in
+-        let spec, constr = deserialize_variant t ~loc `Variant ~name:name.txt (Pcstr_tuple core_types) in
++        let spec, constr = deserialize_variant t ~loc `Variant ~name:name.txt (pcstr_tuple core_types) in
+         (ser_name, spec, constr)
+     in
+     let spec =
+@@ -529,16 +535,16 @@ and deserialize_expr_of_type_descr t ~loc = function
+     in
+     pexp_apply ~loc (driver_func t ~loc "to_variant") [Nolabel, spec]
+ 
+-  | Ptyp_var name -> pexp_ident ~loc { loc; txt = Lident ( sprintf "__param_of_%s" name) }
++  | Ptyp_var (name, _) -> pexp_ident ~loc { loc; txt = Lident ( sprintf "__param_of_%s" name) }
+ 
+   | Ptyp_arrow _ -> raise_errorf ~loc "Functions not supported"
+-  | Ptyp_any
++  | Ptyp_any _
+   | Ptyp_object _
+   | Ptyp_class _
+   | Ptyp_alias _
+   | Ptyp_package _
+   | Ptyp_extension _
+-  | Ptyp_open _ -> raise_errorf ~loc "Unsupported type descr"
++  | _ -> raise_errorf ~loc "Unsupported type descr"
+ 
+ let serialize_function_name ~loc ~driver name =
+   let prefix = match name.txt with
+@@ -576,44 +582,39 @@ let pstr_value_of_funcs ~loc rec_flag elements =
+   |> pstr_value ~loc rec_flag
+ 
+ let name_of_core_type ~prefix = function
+-  | { ptyp_desc = Ptyp_var var; ptyp_loc; _ } ->
++  | { ptyp_desc = Ptyp_var (var, _); ptyp_loc; _ } ->
+     { loc = ptyp_loc; txt = sprintf "__param_%s_%s" prefix var }
+-  | { ptyp_desc = Ptyp_any; ptyp_loc; _ } ->
++  | { ptyp_desc = Ptyp_any _; ptyp_loc; _ } ->
+     raise_errorf ~loc:ptyp_loc "Generalized algebraic datatypes not supported"
+-  | { ptyp_desc = Ptyp_arrow (_, _, _); _} -> failwith "Ptyp_arrow "
++  | { ptyp_desc = Ptyp_arrow _; _} -> failwith "Ptyp_arrow "
+   | { ptyp_desc = Ptyp_tuple _; _} -> failwith "Ptyp_tuple "
+   | { ptyp_desc = Ptyp_constr (_, _); _} -> failwith "Ptyp_constr "
+   | { ptyp_desc = Ptyp_object (_, _); _} -> failwith "Ptyp_object "
+   | { ptyp_desc = Ptyp_class (_, _); _} -> failwith "Ptyp_class "
+-  | { ptyp_desc = Ptyp_alias (_, _); _} -> failwith "Ptyp_alias "
++  | { ptyp_desc = Ptyp_alias _; _} -> failwith "Ptyp_alias "
+   | { ptyp_desc = Ptyp_variant (_, _, _); _} -> failwith "Ptyp_variant "
+   | { ptyp_desc = Ptyp_poly (_, _); _} -> failwith "Ptyp_poly "
+   | { ptyp_desc = Ptyp_package _; _} -> failwith "Ptyp_package "
+   | { ptyp_desc = Ptyp_extension _; _} -> failwith "Ptyp_extension "
+-  | { ptyp_desc = Ptyp_open _; _} -> failwith "Ptyp_open "
++  | _ -> failwith "Unsupported type"
+ 
+ 
+ let rec is_recursive_ct types = function
+-  | { ptyp_desc = Ptyp_var var; _ } ->
++  | { ptyp_desc = Ptyp_var (var, _); _ } ->
+     List.mem types var ~equal:String.equal
+-  | { ptyp_desc = Ptyp_tuple cts; _} -> List.exists ~f:(is_recursive_ct types) cts
++  | { ptyp_desc = Ptyp_tuple cts; _} ->
++    List.exists ~f:(fun (_, ct) -> is_recursive_ct types ct) cts
+   | { ptyp_desc = Ptyp_constr (l, cts); _} ->
+     List.mem types (string_of_ident_loc l).txt ~equal:String.equal ||
+     List.exists ~f:(is_recursive_ct types) cts
+-  | { ptyp_desc = Ptyp_alias (c, _); _} -> is_recursive_ct types c
++  | { ptyp_desc = Ptyp_alias (c, _, _); _} -> is_recursive_ct types c
+   | { ptyp_desc = Ptyp_variant (rows, _, _); _} ->
+     List.exists ~f:(fun row -> match row.prf_desc with
+         | Rtag (_, _, cts) -> List.exists ~f:(is_recursive_ct types) cts
+         | Rinherit _ -> false
+       ) rows
+   | { ptyp_desc = Ptyp_poly (_, ct); _} -> is_recursive_ct types ct
+-  | { ptyp_desc = (Ptyp_any
+-                  | Ptyp_arrow _
+-                  | Ptyp_object _
+-                  | Ptyp_class _
+-                  | Ptyp_package _
+-                  | Ptyp_extension _
+-                  | Ptyp_open _); _ } -> false
++  | _ -> false
+ 
+ 
+ let is_recursive types = function
+@@ -621,7 +622,7 @@ let is_recursive types = function
+   | Ptype_variant (cstr_decls) ->
+     List.exists ~f:(function
+         | { pcd_args = Pcstr_tuple cts; _ } ->
+-          List.exists ~f:(is_recursive_ct types) cts
++          List.exists ~f:(fun arg -> is_recursive_ct types arg.pca_type) cts
+         | { pcd_args = Pcstr_record ldecls; _ } ->
+           List.exists ~f:(fun { pld_type = ct; _} -> is_recursive_ct types ct) ldecls
+       ) cstr_decls
+@@ -650,7 +651,7 @@ let is_recursive tydecls = function
+ let mk_typ ~loc tydecl =
+   let params =
+     List.filter_map
+-      ~f:(function ({ ptyp_desc = Ptyp_var s; _ }, _variance) -> Some s
++      ~f:(function ({ ptyp_desc = Ptyp_var (s, _); _ }, _variance) -> Some s
+                  | _ -> None) tydecl.ptype_params
+     |> List.map ~f:(fun param -> ptyp_var ~loc param)
+   in
+@@ -673,7 +674,7 @@ let serialization_signature ~loc ~as_sig driver tdecl =
+   let type_of = type_of_to_func ~loc driver tdecl in
+   let params =
+     List.filter_map
+-      ~f:(function ({ ptyp_desc = Ptyp_var s; _ }, _variance) -> Some s
++      ~f:(function ({ ptyp_desc = Ptyp_var (s, _); _ }, _variance) -> Some s
+                  | _ -> None) tdecl.ptype_params
+   in
+   let signature =
+@@ -694,7 +695,7 @@ let deserialization_signature ~loc ~as_sig ~as_result driver tdecl =
+   let type_of = type_of_of_func ~loc ~as_result driver tdecl in
+   let params =
+     List.filter_map
+-      ~f:(function ({ ptyp_desc = Ptyp_var s; _ }, _variance) -> Some s
++      ~f:(function ({ ptyp_desc = Ptyp_var (s, _); _ }, _variance) -> Some s
+                  | _ -> None) tdecl.ptype_params
+   in
+   let signature =

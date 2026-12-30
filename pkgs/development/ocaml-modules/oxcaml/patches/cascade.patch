@@ -1,0 +1,348 @@
+--- a/bench/differential/driver.ml
++++ b/bench/differential/driver.ml
+@@ -273,7 +273,7 @@ module Candidates = struct
+          offers is the observation, not the order it was found in. *)
+       Buffer.clear observation;
+       List.map record candidates |> List.sort String.compare
+-      |> List.iter (Buffer.add_string observation);
++      |> List.iter (fun s -> Buffer.add_string observation s);
+       incr sheet_count;
+       Fmt.pr "%s\t%s\n" label (fingerprint (Buffer.contents observation))
+     end
+--- a/bin/cli_json.ml
++++ b/bin/cli_json.ml
+@@ -19,7 +19,7 @@ let add_control buf c =
+    continuation bytes of a UTF-8 sequence, and escaping them one at a time would
+    spell a different character. *)
+ let add_escaped buf s =
+-  let add = Buffer.add_string buf in
++  let add s = Buffer.add_string buf s in
+   String.iter
+     (fun c ->
+       match c with
+--- a/bin/cmd_diff.ml
++++ b/bin/cmd_diff.ml
+@@ -205,7 +205,7 @@ let print_diff_report ~verbosity ~color ~file1 ~file2 ~css1 ~css2 ~limit ~mode
+   (match elided with
+   | None -> ()
+   | Some n ->
+-      List.iter (Buffer.add_string buf)
++      List.iter (fun s -> Buffer.add_string buf s)
+         [
+           "(limit ";
+           string_of_int n;
+--- a/lib/apply.ml
++++ b/lib/apply.ml
+@@ -274,7 +274,7 @@ let rec dynamic_decls acc stmts =
+           | Webkit_keyframes _ | Moz_keyframes _ | Font_face _ | Counter_style _
+           | Page _ | Page_with_margins _ | Font_palette_values _
+           | Font_feature_values _ | View_transition _ | Position_try _
+-          | Viewport _ | Unknown_at_rule _ )) as s ->
++          | Viewport _ | Unknown_at_rule _ : Stylesheet.statement )) as s ->
+           decls_of_stmts acc [ s ])
+     acc stmts
+ 
+@@ -351,7 +351,7 @@ let rec split ~is_dyn stmts =
+             | Webkit_keyframes _ | Moz_keyframes _ | Font_face _
+             | Counter_style _ | Page _ | Page_with_margins _
+             | Font_palette_values _ | Font_feature_values _ | View_transition _
+-            | Position_try _ | Viewport _ | Unknown_at_rule _ )) as other ->
++            | Position_try _ | Viewport _ | Unknown_at_rule _ : Stylesheet.statement )) as other ->
+             (other :: keep, inline))
+       ([], []) stmts
+   in
+--- a/lib/browser/browser_compare.ml
++++ b/lib/browser/browser_compare.ml
+@@ -321,7 +321,7 @@ let run ~html sheets =
+ (* ===== The report for a reader ===== *)
+ 
+ let add_header ~first ~second ~html report buf =
+-  let add = Buffer.add_string buf in
++  let add s = Buffer.add_string buf s in
+   let meta key = Option.value ~default:"?" (List.assoc_opt key report.meta) in
+   add
+     (String.concat "" [ "Rendered "; html; " under "; first; " and "; second ]);
+@@ -466,7 +466,7 @@ let add_differences_heading report buf =
+ (* A pseudo-element repeating its element's difference in the same contexts
+    inherits it, and is counted rather than listed. *)
+ let add_differences report buf =
+-  let add = Buffer.add_string buf in
++  let add s = Buffer.add_string buf s in
+   add_differences_heading report buf;
+   let contexts =
+     List.sort_uniq compare
+--- a/lib/css.ml
++++ b/lib/css.ml
+@@ -914,7 +914,7 @@ let merge_into_root_scope decls (stmts : Stylesheet.statement list) :
+             | Webkit_keyframes _ | Moz_keyframes _ | Font_face _
+             | Counter_style _ | Page _ | Page_with_margins _
+             | Font_palette_values _ | Font_feature_values _ | View_transition _
+-            | Position_try _ | Viewport _ | Unknown_at_rule _ ) as other ->
++            | Position_try _ | Viewport _ | Unknown_at_rule _ : Stylesheet.statement ) as other ->
+               other
+         in
+         stmt' :: go rest
+--- a/lib/diff/css_compare.ml
++++ b/lib/diff/css_compare.ml
+@@ -1024,7 +1024,7 @@ let compute_stats ~expected_str ~actual_str diff_result =
+ 
+ (* Alias for compute_stats *)
+ let stats = compute_stats
+-let add_strings b ls = List.iter (Buffer.add_string b) ls
++let add_strings b ls = List.iter (fun s -> Buffer.add_string b s) ls
+ 
+ (* Every warning line starts fresh: what precedes it in the report ends where it
+    ends, a snippet's caret row included. *)
+--- a/lib/diff/string_diff.ml
++++ b/lib/diff/string_diff.ml
+@@ -152,7 +152,7 @@ let diff ?(context_size = 3) ~expected actual =
+ 
+ (* ===== Pretty-printing ===== *)
+ 
+-let add_strings buf strings = List.iter (Buffer.add_string buf) strings
++let add_strings buf strings = List.iter (fun s -> Buffer.add_string buf s) strings
+ 
+ let pp_caret ?(indent = 0) buf pos =
+   Buffer.add_string buf (String.make (pos + indent) ' ');
+--- a/lib/diff/tree_diff_text.ml
++++ b/lib/diff/tree_diff_text.ml
+@@ -3,7 +3,7 @@
+ 
+ open Cascade
+ 
+-let add_strings buf ls = List.iter (Buffer.add_string buf) ls
++let add_strings buf ls = List.iter (fun s -> Buffer.add_string buf s) ls
+ 
+ let decl_with_important decl value =
+   if Css.declaration_is_important decl then
+--- a/lib/dune
++++ b/lib/dune
+@@ -9,137 +9,6 @@
+  ; A module a test, bench or fuzzer names is not listed: dune orders a
+  ; client's compilation after the library's public interfaces only, so a
+  ; private one it names can be missing when the client compiles.
+- (private_modules
+-  custom_property_name
+-  declaration_intf
+-  declaration_core
+-  declaration_value
+-  declaration_reader
+-  inline
+-  inline_scope
+-  inline_subst
+-  inline_dead
+-  inline_layer
+-  inline_import
+-  property_key
+-  properties_intf
+-  properties_layout_intf
+-  properties_text_intf
+-  properties_border_intf
+-  properties_font_intf
+-  properties_animation_intf
+-  properties_background_intf
+-  properties_ui_intf
+-  properties_content_intf
+-  properties_scroll_intf
+-  properties_svg_intf
+-  properties_other_intf
+-  properties_meta
+-  properties_identity
+-  properties_custom
+-  properties_normalize
+-  properties_printer
+-  selector_intf
+-  selector_make
+-  selector_pseudo
+-  selector_reader
+-  selector_printer
+-  selector_targets
+-  shorthand_border
+-  shorthand_box
+-  shorthand_common
+-  shorthand_coverage
+-  shorthand_dedup
+-  shorthand_held
+-  shorthand_layer
+-  shorthand_layout
+-  shorthand_pair
+-  shorthand_text
+-  shorthand_timing
+-  stylesheet_intf
+-  stylesheet_cascade
+-  stylesheet_equal
+-  stylesheet_walk
+-  stylesheet_pp
+-  stylesheet_at_rule
+-  stylesheet_descriptor
+-  stylesheet_read
+-  stylesheet_source
+-  stylesheet_partial
+-  context_intf
+-  context_core
+-  context_pp
+-  context_residual
+-  context_length
+-  context_match
+-  context_numeric
+-  context_css_wide
+-  context_paint
+-  context_keyword
+-  values_intf
+-  values_color_name
+-  values_var
+-  values_calc
+-  values_length
+-  values_color_fold
+-  values_numeric
+-  values_color_pp
+-  values_read_calc
+-  values_read_numeric
+-  values_read_color
+-  values_color_normalize
+-  variables_intf
+-  variables_syntax
+-  variables_value
+-  variables_text
+-  variables_visual
+-  variables_motion
+-  variables_layout
+-  variables_property
+-  order_maintenance
+-  printed_order
+-  candidate_kind
+-  candidate_groups
+-  candidate_inlining
+-  candidate_factoring
+-  lift
+-  prop_common
+-  prop_svg
+-  prop_multicol
+-  prop_writing
+-  prop_filter
+-  prop_align
+-  prop_flex
+-  prop_grid
+-  prop_image
+-  prop_image_position
+-  prop_image_gradient
+-  prop_image_value
+-  prop_background
+-  prop_background_shadow
+-  prop_background_border
+-  prop_background_layer
+-  prop_background_border_image
+-  prop_mask
+-  prop_transform
+-  prop_ui
+-  prop_layout
+-  prop_box
+-  prop_font
+-  prop_font_variant
+-  prop_font_family
+-  prop_font_face
+-  prop_font_shorthand
+-  prop_text
+-  prop_text_layout
+-  prop_text_inline
+-  prop_text_decor
+-  prop_animation
+-  prop_animation_timeline
+-  prop_animation_transition
+-  prop_animation_shorthand
+-  prop_list
+-  prop_content)
+  (libraries uri psq logs mtime.clock))
+ 
+ (rule
+--- a/lib/flatten.ml
++++ b/lib/flatten.ml
+@@ -148,7 +148,7 @@ and in_rule_context ~in_scope (parent : parent) : statement -> statement list =
+     | Layer_decl _ | Supports_condition _ | Keyframes _ | Webkit_keyframes _
+     | Moz_keyframes _ | Font_face _ | Counter_style _ | Page _
+     | Page_with_margins _ | Font_palette_values _ | Font_feature_values _
+-    | View_transition _ | Position_try _ | Viewport _ | Unknown_at_rule _ ) as
++    | View_transition _ | Position_try _ | Viewport _ | Unknown_at_rule _ : Stylesheet.statement ) as
+     other ->
+       [ other ]
+ 
+@@ -200,7 +200,7 @@ and top_statement ~flattens ~in_scope (stmt : statement) : statement list =
+     | Webkit_keyframes _ | Moz_keyframes _ | Font_face _ | Counter_style _
+     | Page _ | Page_with_margins _ | Font_palette_values _
+     | Font_feature_values _ | View_transition _ | Position_try _ | Viewport _
+-    | Unknown_at_rule _ ) as other ->
++    | Unknown_at_rule _ : Stylesheet.statement ) as other ->
+       [ other ]
+ 
+ and block_in ~flattens ~in_scope (block : statement list) : statement list =
+--- a/lib/inline_layer.ml
++++ b/lib/inline_layer.ml
+@@ -59,7 +59,7 @@ let layer_order stylesheet : string list option =
+         | Supports_condition _ | Scope _ | Keyframes _ | Webkit_keyframes _
+         | Moz_keyframes _ | Font_face _ | Counter_style _ | Page _
+         | Page_with_margins _ | Font_palette_values _ | Font_feature_values _
+-        | View_transition _ | Position_try _ | Viewport _ | Unknown_at_rule _ ))
++        | View_transition _ | Position_try _ | Viewport _ | Unknown_at_rule _ : Stylesheet.statement ))
+       as stmt ->
+         walk ~placed prefix (Stylesheet.statement_children stmt)
+   in
+@@ -366,7 +366,7 @@ let collapse_layer_decided ~keep stylesheet =
+               | Counter_style _ | Page _ | Page_with_margins _
+               | Font_palette_values _ | Font_feature_values _
+               | View_transition _ | Position_try _ | Viewport _
+-              | Unknown_at_rule _ )) as other ->
++              | Unknown_at_rule _ : Stylesheet.statement )) as other ->
+               other)
+     in
+     List.map map_stmt stylesheet
+--- a/lib/inline_subst.ml
++++ b/lib/inline_subst.ml
+@@ -748,5 +748,5 @@ and substitute_stmt ~kept ~scopes ~parents ~at_path stmt =
+           | Moz_document _ | Starting_style _ | When _ | Else _
+           | Supports_condition _ | Origin _ | Scope _ | Counter_style _
+           | Font_palette_values _ | Font_feature_values _ | View_transition _
+-          | Viewport _ | Unknown_at_rule _ )) as other ->
++          | Viewport _ | Unknown_at_rule _ : Stylesheet.statement )) as other ->
+           other)
+--- a/lib/optimize.ml
++++ b/lib/optimize.ml
+@@ -448,7 +448,7 @@ and process_statements ?factor_cache ~ctx ~enforce_spec ~owner ~supports
+      | Supports_condition _ | Keyframes _ | Webkit_keyframes _ | Moz_keyframes _
+      | Counter_style _ | Page _ | Page_with_margins _ | Font_palette_values _
+      | Font_feature_values _ | View_transition _ | Position_try _ | Viewport _
+-     | Unknown_at_rule _ ) as hd)
++     | Unknown_at_rule _ : Stylesheet.statement ) as hd)
+     :: rest ->
+       process_statements ?factor_cache ~ctx ~enforce_spec ~owner ~supports
+         (hd :: acc) rest
+--- a/lib/rule_order_layer.ml
++++ b/lib/rule_order_layer.ml
+@@ -51,7 +51,7 @@ let rec declares_layer (stmts : statement list) : bool =
+         | Scope _ | Keyframes _ | Webkit_keyframes _ | Moz_keyframes _
+         | Font_face _ | Counter_style _ | Page _ | Page_with_margins _
+         | Font_palette_values _ | Font_feature_values _ | View_transition _
+-        | Position_try _ | Viewport _ | Unknown_at_rule _ ) as stmt ->
++        | Position_try _ | Viewport _ | Unknown_at_rule _ : Stylesheet.statement ) as stmt ->
+           declares_layer (Stylesheet.statement_children stmt))
+     stmts
+ 
+--- a/test/test_tree_diff.ml
++++ b/test/test_tree_diff.ml
+@@ -1678,7 +1678,7 @@ let changed_rule_diff_is_subquadratic () =
+ let pair_swapped_rules ~swapped n =
+   let buf = Buffer.create (n * 24) in
+   let rule i =
+-    List.iter (Buffer.add_string buf) [ ".c"; string_of_int i; "{color:red}" ]
++    List.iter (fun s -> Buffer.add_string buf s) [ ".c"; string_of_int i; "{color:red}" ]
+   in
+   for p = 0 to (n / 2) - 1 do
+     if swapped then (
+@@ -1719,7 +1719,7 @@ let distinct_signature_rules prefix n =
+   let buf = Buffer.create (n * 24) in
+   for i = 0 to n - 1 do
+     let i = string_of_int i in
+-    List.iter (Buffer.add_string buf) [ "."; prefix; i; "{margin:"; i; "px}" ]
++    List.iter (fun s -> Buffer.add_string buf s) [ "."; prefix; i; "{margin:"; i; "px}" ]
+   done;
+   parse (Buffer.contents buf)
+ 

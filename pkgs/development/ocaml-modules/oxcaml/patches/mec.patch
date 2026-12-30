@@ -1,0 +1,40 @@
+--- a/src/digestif/baijiu_blake2b.ml
++++ b/src/digestif/baijiu_blake2b.ml
+@@ -357,7 +357,7 @@ module Unsafe : S = struct
+       ctx.buflen <- ctx.buflen + !in_len) ;
+     ()
+ 
+-  let unsafe_feed_bytes = feed ~blit:By.blit ~le64_to_cpu:By.le64_to_cpu
++  let unsafe_feed_bytes = feed ~blit:(fun src ofs dst ofs' len -> By.blit src ofs dst ofs' len) ~le64_to_cpu:By.le64_to_cpu
+ 
+   let unsafe_feed_bigstring =
+     feed ~blit:By.blit_from_bigstring ~le64_to_cpu:Bi.le64_to_cpu
+@@ -406,7 +406,7 @@ module Unsafe : S = struct
+     ctx
+ 
+   let with_outlen_and_bytes_key ?personalisation outlen key off len =
+-    with_outlen_and_key ?personalisation ~blit:By.blit outlen key off len
++    with_outlen_and_key ?personalisation ~blit:(fun src ofs dst ofs' len -> By.blit src ofs dst ofs' len) outlen key off len
+ 
+   let with_outlen_and_bigstring_key ?personalisation outlen key off len =
+     with_outlen_and_key
+--- a/src/digestif/baijiu_blake2s.ml
++++ b/src/digestif/baijiu_blake2s.ml
+@@ -318,7 +318,7 @@ module Unsafe : S = struct
+       ctx.buflen <- ctx.buflen + !in_len) ;
+     ()
+ 
+-  let unsafe_feed_bytes = feed ~blit:By.blit ~le32_to_cpu:By.le32_to_cpu
++  let unsafe_feed_bytes = feed ~blit:(fun src ofs dst ofs' len -> By.blit src ofs dst ofs' len) ~le32_to_cpu:By.le32_to_cpu
+ 
+   let unsafe_feed_bigstring =
+     feed ~blit:By.blit_from_bigstring ~le32_to_cpu:Bi.le32_to_cpu
+@@ -369,7 +369,7 @@ module Unsafe : S = struct
+ 
+   (* XXX(dannywillems): adding personalisation *)
+   let with_outlen_and_bytes_key ?personalisation outlen key off len =
+-    with_outlen_and_key ?personalisation ~blit:By.blit outlen key off len
++    with_outlen_and_key ?personalisation ~blit:(fun src ofs dst ofs' len -> By.blit src ofs dst ofs' len) outlen key off len
+ 
+   (* XXX(dannywillems): adding personalisation *)
+   let with_outlen_and_bigstring_key ?personalisation outlen key off len =

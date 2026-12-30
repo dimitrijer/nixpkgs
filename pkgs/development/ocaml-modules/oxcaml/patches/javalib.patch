@@ -1,0 +1,16 @@
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -58,11 +58,11 @@ ocaml:javalib.cma
+ 
+ # compilation
+ .ml.cmo:
+-	$(OCAMLC) $(INCLUDE) -I ptrees -c $<
++	$(OCAMLC) $(INCLUDE) -I ptrees $(FOR_PACK) -c $<
+ %.cmx %.o:%.ml
+ 	$(OCAMLOPT) $(INCLUDE) -I ptrees $(FOR_PACK) -c $<
+ .mli.cmi:
+-	$(OCAMLC) $(INCLUDE) -I ptrees -c $<
++	$(OCAMLC) $(INCLUDE) -I ptrees $(FOR_PACK) -c $<
+ %.ml: %.mll
+ 	$(OCAMLLEX) $<
+ 

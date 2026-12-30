@@ -1,0 +1,91 @@
+--- a/caqti/lib-blocking/caqti_blocking.ml
++++ b/caqti/lib-blocking/caqti_blocking.ml
+@@ -58,7 +58,11 @@ module System_core = struct
+ 
+   module Mutex = Mutex
+ 
+-  module Condition = Condition
++  module Condition = struct
++    include Condition
++    let wait c m = Condition.wait c m
++    let signal c = Condition.signal c
++  end
+ 
+   module Log = struct
+     type 'a log = 'a Logs.log
+--- a/caqti/lib-classic/caqti_type.ml
++++ b/caqti/lib-classic/caqti_type.ml
+@@ -18,7 +18,9 @@
+ [@@@alert "-caqti_private"]
+ 
+ open Caqti.Template
+-type ('a, 'b) eq = ('a, 'b) Caqti.Shims.Type.eq = Equal : ('a, 'a) eq
++type ('a : value_or_null, 'b : value_or_null) eq =
++  ('a, 'b) Caqti.Shims.Type.eq =
++  | Equal : ('a : value_or_null). ('a, 'a) eq
+ module Field = Caqti.Template.Field_type
+ include Caqti.Template.Row_type
+ let equal_value = Caqti.Template.Row.equal
+--- a/caqti/lib-classic/caqti_type.mli
++++ b/caqti/lib-classic/caqti_type.mli
+@@ -22,7 +22,9 @@ open Caqti.Template
+ 
+ exception Reject of string
+ 
+-type ('a, 'b) eq = ('a, 'b) Caqti.Shims.Type.eq = Equal : ('a, 'a) eq
++type ('a : value_or_null, 'b : value_or_null) eq =
++  ('a, 'b) Caqti.Shims.Type.eq =
++  | Equal : ('a : value_or_null). ('a, 'a) eq
+ 
+ (** {2 Primitive Field Types}
+ 
+--- a/caqti/lib/shims/type.5.1.ml
++++ b/caqti/lib/shims/type.5.1.ml
+@@ -15,4 +15,5 @@
+  * <http://www.gnu.org/licenses/> and <https://spdx.org>, respectively.
+  *)
+ 
+-type ('a, 'b) eq = ('a, 'b) Stdlib.Type.eq = Equal : ('a, 'a) eq
++type ('a : value_or_null, 'b : value_or_null) eq = ('a, 'b) Stdlib.Type.eq =
++  | Equal : ('a : value_or_null). ('a, 'a) eq
+--- a/caqti/lib/shims/type.5.1.mli
++++ b/caqti/lib/shims/type.5.1.mli
+@@ -17,4 +17,5 @@
+ 
+ (** Shim for [Stdlib.Type]. *)
+ 
+-type ('a, 'b) eq = ('a, 'b) Stdlib.Type.eq = Equal : ('a, 'a) eq
++type ('a : value_or_null, 'b : value_or_null) eq = ('a, 'b) Stdlib.Type.eq =
++  | Equal : ('a : value_or_null). ('a, 'a) eq
+--- a/caqti/lib/template/query.ml
++++ b/caqti/lib/template/query.ml
+@@ -138,14 +138,17 @@ let normal =
+   let rec collect acc = function
+    | [] -> List.rev acc
+    | ((L"" | S[]) :: qs) -> collect acc qs
+-   | ((P _ | V _ | Q _ | E _ | Annot _ as q) :: qs) -> collect (q :: acc) qs
++   | ((P _ | Q _ | E _ | Annot _ as q) :: qs) -> collect (q :: acc) qs
++   | ((V _ as q) :: qs) -> collect (q :: acc) qs
+    | (S (q' :: qs') :: qs) -> collect acc (q' :: S qs' :: qs)
+    | (L s :: qs) -> collectL acc [s] qs
+   and collectL acc accL = function
+    | ((L"" | S[]) :: qs) -> collectL acc accL qs
+    | (L s :: qs) -> collectL acc (s :: accL) qs
+    | (S (q' :: qs') :: qs) -> collectL acc accL (q' :: S qs' :: qs)
+-   | [] | ((P _ | V _ | Q _ | E _ | Annot _) :: _) as qs ->
++   | [] | ((P _ | Q _ | E _ | Annot _) :: _) as qs ->
++      collect (L (String.concat "" (List.rev accL)) :: acc) qs
++   | (V _ :: _) as qs ->
+       collect (L (String.concat "" (List.rev accL)) :: acc) qs
+   in
+   fun q ->
+@@ -260,7 +263,8 @@ let expand ?(final = false) f query =
+    | Annot (_, q) -> is_valid q
+   in
+   let rec recurse = function
+-   | L _ | V _ | Q _ | P _ as q -> q
++   | L _ | Q _ | P _ as q -> q
++   | V _ as q -> q
+    | E var as q ->
+       let not_found () =
+         if not final then q else

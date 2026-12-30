@@ -1,0 +1,31 @@
+--- a/src/duppy.ml
++++ b/src/duppy.ml
+@@ -476,8 +476,8 @@ module Unix_transport : Transport_t with type t = Unix.file_descr = struct
+     (char, Bigarray.int8_unsigned_elt, Bigarray.c_layout) Bigarray.Array1.t
+ 
+   let sock s = s
+-  let read = Unix.read
+-  let write = Unix.write
++  let read fd buf ofs len = Unix.read fd buf ofs len
++  let write fd buf ofs len = Unix.write fd buf ofs len
+ 
+   external ba_write : t -> bigarray -> int -> int -> int
+     = "ocaml_duppy_write_ba"
+@@ -549,7 +549,7 @@ struct
+     let events, check_timeout =
+       match timeout with
+         | None -> ([`Read unix_socket], fun _ -> false)
+-        | Some f -> ([`Read unix_socket; `Delay f], List.mem (`Delay f))
++        | Some f -> ([`Read unix_socket; `Delay f], fun l -> List.mem (`Delay f) l)
+     in
+     let rec f l =
+       if check_timeout l then raise Timeout_exc;
+@@ -676,7 +676,7 @@ struct
+     let events, check_timeout =
+       match timeout with
+         | None -> ([`Write unix_socket], fun _ -> false)
+-        | Some f -> ([`Write unix_socket; `Delay f], List.mem (`Delay f))
++        | Some f -> ([`Write unix_socket; `Delay f], fun l -> List.mem (`Delay f) l)
+     in
+     let rec f pos l =
+       try

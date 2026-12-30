@@ -1,0 +1,11 @@
+--- a/valmari/random/test_random.ml
++++ b/valmari/random/test_random.ml
+@@ -85,7 +85,7 @@ let reference d =
+     !count
+   in
+   let base s =
+-    is_final.(s) :: List.map (List.mem s) d.refinements in
++    is_final.(s) :: List.map (fun l -> List.mem s l) d.refinements in
+   let count = ref (refine (fun s -> (base s, []))) in
+   let continue = ref true in
+   while !continue do

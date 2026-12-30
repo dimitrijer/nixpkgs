@@ -1,0 +1,154 @@
+--- a/src/ppx_repr/lib/engine.ml
++++ b/src/ppx_repr/lib/engine.ml
+@@ -77,7 +77,7 @@ module Located (Attributes : Attributes.S) (A : Ast_builder.S) : S = struct
+ 
+        method! core_type_desc t =
+          super#core_type_desc t >> fun acc ->
+-         acc || match t with Ptyp_var v when v = tvar -> true | _ -> false
++         acc || match t with Ptyp_var (v, _) when v = tvar -> true | _ -> false
+     end)
+       #core_type
+       typ false
+@@ -108,23 +108,23 @@ module Located (Attributes : Attributes.S) (A : Ast_builder.S) : S = struct
+           Raise.Unsupported.polyvar_inherit_case ~loc typ;
+         derive_polyvariant type_name rowfields
+     | Ptyp_poly _ -> Raise.Unsupported.type_poly ~loc typ
+-    | Ptyp_tuple args -> derive_tuple args
++    | Ptyp_tuple args -> derive_tuple (List.map snd args)
+     | Ptyp_arrow _ -> Raise.Unsupported.type_arrow ~loc typ
+-    | Ptyp_any -> Location.raise_errorf ~loc "Unbound type variable"
+-    | Ptyp_var v -> (
++    | Ptyp_any _ -> Location.raise_errorf ~loc "Unbound type variable"
++    | Ptyp_var (v, _) -> (
+         match !var_repr (`Var v) with
+         | Some r -> return r
+         | None -> Location.raise_errorf ~loc "Unbound type variable" v)
+     | Ptyp_package _ -> Raise.Unsupported.type_package ~loc typ
+     | Ptyp_extension _ -> Raise.Unsupported.type_extension ~loc typ
+-    | Ptyp_alias (c, var) ->
++    | Ptyp_alias (c, None, _) -> derive_core c
++    | Ptyp_alias (c, Some var, _) ->
+         if contains_tvar var.txt c then (
+           add_var_repr var_repr (`Var var.txt, evar var.txt);
+           let+ inner = derive_core c in
+           recursive ~lib var.txt inner)
+         else derive_core c
+-    | Ptyp_open (_, c) -> derive_core c
+-    | Ptyp_object _ | Ptyp_class _ -> invalid_arg "unsupported"
++    | _ -> invalid_arg "unsupported"
+ 
+   and derive_tuple args =
+     let* { lib; _ } = ask in
+@@ -165,7 +165,7 @@ module Located (Attributes : Attributes.S) (A : Ast_builder.S) : S = struct
+         | Pcstr_record _ -> invalid_arg "Inline record types unsupported"
+         | Pcstr_tuple [] -> return None
+         | Pcstr_tuple cs ->
+-            let+ tuple_typ = derive_tuple cs in
++            let+ tuple_typ = derive_tuple (List.map (fun a -> a.pca_type) cs) in
+             Some (tuple_typ, List.length cs)
+       in
+       Algebraic.Typ.{ case_name; case_cons }
+@@ -270,12 +270,12 @@ module Located (Attributes : Attributes.S) (A : Ast_builder.S) : S = struct
+ 
+          method! core_type_desc t acc =
+            match t with
+-           | Ptyp_var v when not (List.mem v acc.ctx_bound) ->
++           | Ptyp_var (v, _) when not (List.mem v acc.ctx_bound) ->
+                (t, { acc with free = v :: acc.free })
+-           | Ptyp_any ->
++           | Ptyp_any jkind ->
+                let name = gen_symbol () in
+-               (Ptyp_var name, { acc with free = name :: acc.free })
+-           | Ptyp_alias (c, v) ->
++               (Ptyp_var (name, jkind), { acc with free = name :: acc.free })
++           | Ptyp_alias (c, Some v, jkind) ->
+                (* Push [v] to the bound stack, traverse the alias, then remove it. *)
+                let c, acc =
+                  super#core_type c
+@@ -286,7 +286,7 @@ module Located (Attributes : Attributes.S) (A : Ast_builder.S) : S = struct
+                  | v' :: ctx_bound when v.txt = v' -> ctx_bound
+                  | _ -> assert false
+                in
+-               (Ptyp_alias (c, v), { acc with ctx_bound })
++               (Ptyp_alias (c, Some v, jkind), { acc with ctx_bound })
+            | _ -> super#core_type_desc t acc
+       end)
+         #core_type
+@@ -366,8 +366,8 @@ module Located (Attributes : Attributes.S) (A : Ast_builder.S) : S = struct
+     let tparams =
+       typ.ptype_params
+       |> List.map (function
+-        | { ptyp_desc = Ptyp_var v; _ }, _ -> v
+-        | { ptyp_desc = Ptyp_any; _ }, _ -> "_"
++        | { ptyp_desc = Ptyp_var (v, _); _ }, _ -> v
++        | { ptyp_desc = Ptyp_any _; _ }, _ -> "_"
+         | _ -> assert false)
+     in
+     let env =
+--- a/src/ppx_repr/lib/utils.ml
++++ b/src/ppx_repr/lib/utils.ml
+@@ -74,7 +74,8 @@ let name_type_params_in_td =
+     let name_param i (tp, variance) =
+       let ptyp_desc =
+         match tp.ptyp_desc with
+-        | Ptyp_any -> Ptyp_var (gen_symbol ~prefix:(prefix_string i) ())
++        | Ptyp_any jkind ->
++            Ptyp_var (gen_symbol ~prefix:(prefix_string i) (), jkind)
+         | Ptyp_var _ as v -> v
+         | _ -> Location.raise_errorf ~loc:tp.ptyp_loc "not a type parameter"
+       in
+--- a/test/repr/main.ml
++++ b/test/repr/main.ml
+@@ -25,7 +25,7 @@ let static_size_of t =
+ 
+ let with_buf f =
+   let buf = Buffer.create 10 in
+-  f (Buffer.add_string buf);
++  f (fun s -> Buffer.add_string buf s);
+   Buffer.contents buf
+ 
+ module Unboxed = struct
+@@ -248,10 +248,10 @@ let test_bin () =
+   let s = of_bin_string l "foobar" in
+   Alcotest.(check (ok tl)) "decode list" (Ok [ "foo"; "bar" ]) s;
+   let buf = Buffer.create 10 in
+-  encode_bin T.string "foo" (Buffer.add_string buf);
++  encode_bin T.string "foo" (fun s -> Buffer.add_string buf s);
+   Alcotest.(check string) "foo 1" (Buffer.contents buf) "\003foo";
+   let buf = Buffer.create 10 in
+-  Unboxed.encode_bin T.string "foo" (Buffer.add_string buf);
++  Unboxed.encode_bin T.string "foo" (fun s -> Buffer.add_string buf s);
+   Alcotest.(check string) "foo 1" (Buffer.contents buf) "foo";
+   let foo = Unboxed.decode_bin T.string "foo" (ref 0) in
+   Alcotest.(check string) "decode foo 0" foo "foo";
+@@ -274,7 +274,7 @@ let test_bin () =
+   List.iter
+     (fun (k, v) ->
+       let buf = Buffer.create 10 in
+-      encode_bin T.int k (Buffer.add_string buf);
++      encode_bin T.int k (fun s -> Buffer.add_string buf s);
+       let v' = Buffer.contents buf in
+       Alcotest.(check string) (Fmt.str "decoding %S" v) v v')
+     varints
+--- a/test/repr/test_pre_hash.ml
++++ b/test/repr/test_pre_hash.ml
+@@ -7,7 +7,7 @@ let to_to_string : type a. (a -> (string -> unit) -> unit) -> a -> string =
+  fun encoder ->
+   let buf = Buffer.create 0 in
+   fun x ->
+-    let append_string = Buffer.add_string buf in
++    let append_string s = Buffer.add_string buf s in
+     encoder x append_string;
+     let result = Buffer.contents buf in
+     Buffer.clear buf;
+--- a/test/repr/test_size_of.ml
++++ b/test/repr/test_size_of.ml
+@@ -4,7 +4,7 @@ let encode_bin t = T.(unstage (encode_bin t))
+ 
+ let encode_bin typ v =
+   let buffer = Buffer.create 0 in
+-  encode_bin typ v (Buffer.add_string buffer);
++  encode_bin typ v (fun s -> Buffer.add_string buffer s);
+   Buffer.contents buffer
+ 
+ let random_string len = String.init len (fun _ -> char_of_int (Random.int 256))

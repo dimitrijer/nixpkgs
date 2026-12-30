@@ -1,0 +1,54 @@
+--- a/cpdfyojson.ml
++++ b/cpdfyojson.ml
+@@ -443,9 +443,9 @@ let test_float () =
+ let () = test_float ()
+ *)
+ 
+-let write_intlit = Buffer.add_string
+-let write_floatlit = Buffer.add_string
+-let write_stringlit = Buffer.add_string
++let write_intlit ob s = Buffer.add_string ob s
++let write_floatlit ob s = Buffer.add_string ob s
++let write_stringlit ob s = Buffer.add_string ob s
+ 
+ let rec iter2_aux f_elt f_sep x = function
+     [] -> ()
+@@ -1352,9 +1352,9 @@ let test_float () =
+ let () = test_float ()
+ *)
+ 
+-let write_intlit = Buffer.add_string
+-let write_floatlit = Buffer.add_string
+-let write_stringlit = Buffer.add_string
++let write_intlit ob s = Buffer.add_string ob s
++let write_floatlit ob s = Buffer.add_string ob s
++let write_stringlit ob s = Buffer.add_string ob s
+ 
+ let rec iter2_aux f_elt f_sep x = function
+     [] -> ()
+@@ -7283,9 +7283,9 @@ let test_float () =
+ let () = test_float ()
+ *)
+ 
+-let write_intlit = Buffer.add_string
+-let write_floatlit = Buffer.add_string
+-let write_stringlit = Buffer.add_string
++let write_intlit ob s = Buffer.add_string ob s
++let write_floatlit ob s = Buffer.add_string ob s
++let write_stringlit ob s = Buffer.add_string ob s
+ 
+ let rec iter2_aux f_elt f_sep x = function
+     [] -> ()
+@@ -13405,9 +13405,9 @@ let test_float () =
+ let () = test_float ()
+ *)
+ 
+-let write_intlit = Buffer.add_string
+-let write_floatlit = Buffer.add_string
+-let write_stringlit = Buffer.add_string
++let write_intlit ob s = Buffer.add_string ob s
++let write_floatlit ob s = Buffer.add_string ob s
++let write_stringlit ob s = Buffer.add_string ob s
+ 
+ let rec iter2_aux f_elt f_sep x = function
+     [] -> ()

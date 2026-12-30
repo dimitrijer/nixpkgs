@@ -1,0 +1,133 @@
+--- a/src/encoding.ml
++++ b/src/encoding.ml
+@@ -201,15 +201,15 @@ let rec core ?opt ?assoc ?enum ?obj ?enc ?obj1 ?option ?ign ?case ?set ?map ?is_
+   | None ->
+     let opt = match opt, co_opt with Some b, _ -> Some b | _, Some None -> Some true | _ -> None in
+     let e = match c.ptyp_desc with
+-      | Ptyp_any -> enc_var ~loc "any_ezjson_value"
+-      | Ptyp_var v -> evar ~loc ("_" ^ enc_name v)
++      | Ptyp_any _ -> enc_var ~loc "any_ezjson_value"
++      | Ptyp_var (v, _) -> evar ~loc ("_" ^ enc_name v)
+       | Ptyp_constr ({txt; _}, _) when is_mu = Some (Longident.name txt) ->
+         evar ~loc (enc_name (Longident.name txt))
+       | Ptyp_constr ({txt=(Lident "list" | Ldot (Lident "List", "t")); _}, [{ptyp_desc=Ptyp_variant (l, _, _); ptyp_attributes; _}]) when co_assoc=Some true ->
+         assoc_variant ~loc ?option ?case ?is_mu ?wrap ~attrs:ptyp_attributes l
+       | Ptyp_constr ({txt; _}, l) ->
+         constr ~loc ?opt ?assoc:co_assoc ?option ?set:co_set ?map:co_map ?is_mu ?wrap (Longident.name txt) l
+-      | Ptyp_tuple l -> tuple ~loc ?obj:co_obj ?option ?case ?is_mu ?wrap l
++      | Ptyp_tuple l -> let l = List.map snd l in tuple ~loc ?obj:co_obj ?option ?case ?is_mu ?wrap l
+       | Ptyp_variant (l, _, _) ->
+         fst @@ variant ~loc ?enum:co_enum ?option ?rm_prefix:co_rm_prefix ~parent:c ?is_mu ?wrap ?kind ?case l
+       | Ptyp_object (l, _) -> object_expr ~loc ?option ?case ?is_mu ?wrap l
+@@ -244,7 +244,7 @@ and constr ~loc ?(opt=false) ?(assoc=false) ?option ?case ?set ?map ?is_mu ?wrap
+   | "bool", _ | "Bool.t", _ -> enc_var ~loc "bool"
+   | "string", _ | "String.t", _ -> enc_var ~loc "string"
+   | "bytes", _ | "Bytes.t", _ -> enc_var ~loc "bytes"
+-  | "list", [{ptyp_desc=Ptyp_tuple [{ptyp_desc=Ptyp_constr ({txt;_}, []); _}; c]; _}]
++  | "list", [{ptyp_desc=Ptyp_tuple [_, {ptyp_desc=Ptyp_constr ({txt;_}, []); _}; _, c]; _}]
+     when assoc && Longident.name txt = "string" ->
+     let e = core ?option ?case ?is_mu ?wrap c in
+     enc_apply ~loc "assoc" [e]
+@@ -584,12 +584,12 @@ let constructor_label ?option ?(rm_prefix=0) ?case ?singleton ?is_mu ?(wrap=fals
+     (* let local = match pcd.pcd_res with None -> None | Some _ -> Some cname in *)
+     let enc, is_record, is_tuple = match args with
+       | Pcstr_tuple [] -> None, false (* pcd.pcd_res <> None *), None
+-      | Pcstr_tuple [c] ->
++      | Pcstr_tuple [{pca_type = c; _}] ->
+         Some (core ?assoc:cs_assoc  ?enum:cs_enum ?obj:cs_obj ?enc:cs_enc
+                 ?obj1:cs_obj1 ?option ?case ?is_mu ~wrap ?schema:cs_schema (* ?local *) c),
+         (* pcd.pcd_res <> None *) false, None
+       | Pcstr_tuple l ->
+-        Some (core ?obj:cs_obj ?enc:cs_enc ?option ?case ?is_mu ~wrap ?schema:cs_schema (ptyp_tuple ~loc l)),
++        Some (core ?obj:cs_obj ?enc:cs_enc ?option ?case ?is_mu ~wrap ?schema:cs_schema (ptyp_tuple ~loc (List.map (fun arg -> arg.pca_type) l))),
+         (* pcd.pcd_res <> None *) false, Some (List.length l)
+       | Pcstr_record l ->
+         Some (record ~local:cname ~loc ~ign:cs_ignore ~rm_prefix:cs_rm_prefix
+@@ -618,7 +618,8 @@ let constructor ~loc ?(enum=true) ?option ?rm_prefix ?case ?is_mu ?wrap ?name ?k
+     enc_apply ~loc "union" [ elist ~loc @@ List.map (resolve_case ~loc) rows ] in
+   if enum && Option.is_none kind && wrap <> Some true then
+     match enum_expr ~loc ?name ?case ~rm_prefix @@ List.map (fun pcd ->
+-      let args = match pcd.pcd_args with Pcstr_tuple l -> Some l | _ -> None in
++      let args = match pcd.pcd_args with
++        | Pcstr_tuple l -> Some (List.map (fun arg -> arg.pca_type) l) | _ -> None in
+       pcd.pcd_name.txt, args, pcd.pcd_attributes) l with
+     | None -> aux l, None
+     | Some (e, assoc) -> e, assoc
+@@ -722,7 +723,7 @@ let signature ~loc ?name ?modu l =
+       | _ -> typ in
+     value_description ~loc ~name:{txt=name; loc} ~type_:typ ~prim:[]) l in
+   let s = List.map (psig_value ~loc) l in
+-  debug "%s\n" (str_of_signature s);
++  debug "%s\n" (str_of_signature { psg_items = s; psg_modalities = []; psg_loc = loc });
+   unwrap ();
+   s
+ 
+--- a/src/ppxlib_optcomp.ml
++++ b/src/ppxlib_optcomp.ml
+@@ -44,9 +44,9 @@ let transform = object inherit Ast_traverse.map as super
+ 
+   method! expression e =
+     match e.pexp_desc with
+-    | Pexp_let (flag, l, end_) ->
++    | Pexp_let (mut, flag, l, end_) ->
+       let l = List.filter (fun vb -> keep vb.pvb_attributes) l in
+-      let e = match l with [] -> end_ | _ -> { e with pexp_desc = Pexp_let (flag, l, end_) } in
++      let e = match l with [] -> end_ | _ -> { e with pexp_desc = Pexp_let (mut, flag, l, end_) } in
+       super#expression e
+     | _ -> super#expression e
+ end
+--- a/src/utils.ml
++++ b/src/utils.ml
+@@ -68,7 +68,7 @@ let eoption ~loc = function
+ 
+ let rec add_params_fun expr = function
+   | [] -> expr
+-  | {ptyp_desc = Ptyp_var x; ptyp_loc=loc; _} :: t ->
++  | {ptyp_desc = Ptyp_var (x, _); ptyp_loc=loc; _} :: t ->
+     pexp_fun
+       (ppat_constraint ~loc (pvar ~loc ("_" ^ enc_name x))
+          (ptyp_constr ~loc (llid ~loc (enc_mod "encoding")) [ptyp_var ~loc x]))
+@@ -77,7 +77,7 @@ let rec add_params_fun expr = function
+ 
+ let rec add_params_fun_sig typ = function
+   | [] -> typ
+-  | {ptyp_desc = Ptyp_var x; ptyp_loc=loc; _} :: t ->
++  | {ptyp_desc = Ptyp_var (x, _); ptyp_loc=loc; _} :: t ->
+     ptyp_arrow ~loc Nolabel
+       (ptyp_constr ~loc (llid ~loc (enc_mod "encoding")) [ptyp_var ~loc x])
+       (add_params_fun_sig typ t)
+@@ -85,7 +85,7 @@ let rec add_params_fun_sig typ = function
+ 
+ let param_names params =
+   List.rev @@ List.fold_left (fun acc (p, _) -> match p.ptyp_desc with
+-    | Ptyp_var x -> x :: acc
++    | Ptyp_var (x, _) -> x :: acc
+     | _ -> acc) [] params
+ 
+ let string_literal = function
+@@ -126,10 +126,9 @@ let schema_enc e =
+       Nolabel, [%expr Fun.id];
+       Nolabel, x ] in
+   match e.pexp_desc with
+-  | Pexp_fun (Nolabel, None, ({ppat_desc=Ppat_var {txt; _}; _} as p), schema) [@if ast_version < 502]
+   | Pexp_function (
+       [ {pparam_desc=Pparam_val (Nolabel, None, ({ppat_desc=Ppat_var {txt; _}; _} as p)); _ } ],
+-      None, Pfunction_body schema) [@if ast_version >= 502] ->
++      { ret_type_constraint = None; _ }, Pfunction_body schema) ->
+     (fun e -> [%expr let [%p p] = [%e e] in [%e aux schema (evar ~loc txt)]])
+   | _ -> aux e
+ 
+@@ -502,13 +501,8 @@ let remove_prefix_options l = function
+   | Some (`prefix s) -> String.length s
+   | _ -> if not remove_prefix_var then 0 else same_prefix l
+ 
+-let pexp_function ~loc l =
+-  pexp_function ~loc l
+-[@@if ast_version < 502]
+-
+ let pexp_function ~loc l =
+   pexp_function ~loc [] None @@ Pfunction_cases (l, loc, [])
+-[@@if ast_version >= 502]
+ 
+ module type S = sig
+   type 'a encoding

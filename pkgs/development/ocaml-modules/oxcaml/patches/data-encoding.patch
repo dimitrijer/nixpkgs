@@ -1,0 +1,20 @@
+--- a/src/json_stream.ml
++++ b/src/json_stream.ml
+@@ -61,7 +61,7 @@ let do_escape_string s =
+     | '\t' -> Buffer.add_string buff "\\t"
+     | '\\' -> Buffer.add_string buff "\\\\"
+     | '\x00' .. '\x1F' as c ->
+-        Format.kasprintf (Buffer.add_string buff) "\\u%04x" (Char.code c)
++        Format.kasprintf (fun s -> Buffer.add_string buff s) "\\u%04x" (Char.code c)
+     | c -> Buffer.add_char buff c
+   done ;
+   Buffer.contents buff
+@@ -173,7 +173,7 @@ let dump_escaped_string chunk_size_hint buff str seq =
+       | '\t' -> Buffer.add_string buff "\\t"
+       | '\\' -> Buffer.add_string buff "\\\\"
+       | '\x00' .. '\x1F' as c ->
+-          Format.kasprintf (Buffer.add_string buff) "\\u%04x" (Char.code c)
++          Format.kasprintf (fun s -> Buffer.add_string buff s) "\\u%04x" (Char.code c)
+       | c -> Buffer.add_char buff c) ;
+       aux_outer (chunk_size_hint - Buffer.length buff) (index + 1))
+     else

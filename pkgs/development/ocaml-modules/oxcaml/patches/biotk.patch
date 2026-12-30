@@ -1,0 +1,35 @@
+--- a/lib/dataframe.ml
++++ b/lib/dataframe.ml
+@@ -42,7 +42,7 @@ let columns df = df.cols
+ let nrows t = t.nrows
+ let ncols t = t.ncols
+ 
+-let get_col_by_name t = List.Assoc.find t.cols ~equal:String.equal
++let get_col_by_name t name = List.Assoc.find t.cols ~equal:String.equal name
+ let get_col t i =
+   List.nth t.cols i
+   |> Option.map ~f:snd
+--- a/lib/line.ml
++++ b/lib/line.ml
+@@ -43,7 +43,7 @@ let concat ?sep xs =
+   in
+   String.concat ~sep xs
+ 
+-let lstrip = String.lstrip
+-let rstrip = String.rstrip
+-let strip = String.strip
++let lstrip ?drop s = String.lstrip ?drop s
++let rstrip ?drop s = String.rstrip ?drop s
++let strip ?drop s = String.strip ?drop s
+ let for_all = String.for_all
+--- a/lib/solexa_score.ml
++++ b/lib/solexa_score.ml
+@@ -26,7 +26,7 @@ let of_ascii x =
+   else
+     Error (sprintf "%c is not a valid score" x) |> raise
+ 
+-let of_probability ?(f = Float.iround_nearest_exn) x =
++let of_probability ?(f = fun x -> Float.iround_nearest_exn x) x =
+   if Float.(0.0 <= x && x <= 1.0) then
+     f (-10. *. Float.log10(x /. (1. -. x)))
+   else

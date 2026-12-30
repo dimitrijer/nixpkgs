@@ -1,0 +1,151 @@
+--- a/config/cfg_lang.ml
++++ b/config/cfg_lang.ml
+@@ -43,7 +43,7 @@ module Parser = struct
+ 
+   module Exp = struct
+     let arg_list loc = function
+-      | [ (Nolabel, { pexp_desc = Pexp_tuple args; _ }) ] -> args
++      | [ (Nolabel, { pexp_desc = Pexp_tuple args; _ }) ] -> List.map snd args
+       | [ (Nolabel, arg) ] -> [ arg ]
+       | _ -> failwith ~loc "Forms any/all/not must parenthesize its arguments"
+ 
+--- a/config/cfg_lang_test.ml
++++ b/config/cfg_lang_test.ml
+@@ -138,4 +138,4 @@ any(  (target_os = "macos"),
+ 
+   ()
+ 
+-let () = Format.printf "%s %s %s" Cfg.target_arch Cfg.target_os Cfg.target_env
++let () = Format.printf "%s %s %s" Config_target.target_arch Config_target.target_os Config_target.target_env
+--- a/config/cfg_ppx.ml
++++ b/config/cfg_ppx.ml
+@@ -13,9 +13,9 @@ let user_env =
+ let env =
+   user_env
+   @ [
+-      ("target_os", Cfg.target_os);
+-      ("target_arch", Cfg.target_arch);
+-      ("target_env", Cfg.target_env);
++      ("target_os", Config_target.target_os);
++      ("target_arch", Config_target.target_arch);
++      ("target_env", Config_target.target_env);
+     ]
+   |> List.sort_uniq (fun (k1, _) (k2, _) -> String.compare k1 k2)
+ 
+@@ -130,9 +130,9 @@ let rec apply_config_on_expression (exp : expression) =
+       ->
+         let cases = apply_config_on_cases cases in
+         Pexp_function (params, constraint_, Pfunction_cases (cases, locs, attrs))
+-    | Pexp_let (rec_flag, vbs, exp) ->
++    | Pexp_let (mut_flag, rec_flag, vbs, exp) ->
+         let exp = apply_config_on_expression exp in
+-        Pexp_let (rec_flag, vbs, exp)
++        Pexp_let (mut_flag, rec_flag, vbs, exp)
+     | _ -> exp.pexp_desc
+   in
+   { exp with pexp_desc }
+@@ -161,9 +161,9 @@ let apply_config_on_signature_items sig_items =
+ 
+ let apply_config_on_module_type mod_type =
+   match mod_type.pmty_desc with
+-  | Pmty_signature signature_items ->
+-      let signature_items = apply_config_on_signature_items signature_items in
+-      { mod_type with pmty_desc = Pmty_signature signature_items }
++  | Pmty_signature sg ->
++      let psg_items = apply_config_on_signature_items sg.psg_items in
++      { mod_type with pmty_desc = Pmty_signature { sg with psg_items } }
+   | _ -> mod_type
+ 
+ let rec apply_config_on_module_expr mod_expr =
+@@ -184,10 +184,13 @@ let rec apply_config_on_module_expr mod_expr =
+           structs
+       in
+       { mod_expr with pmod_desc = Pmod_structure new_structs }
+-  | Pmod_constraint (module_expr, module_type) ->
++  | Pmod_constraint (module_expr, module_type, modes) ->
+       let module_expr = apply_config_on_module_expr module_expr in
+-      let module_type = apply_config_on_module_type module_type in
+-      { mod_expr with pmod_desc = Pmod_constraint (module_expr, module_type) }
++      let module_type = Option.map apply_config_on_module_type module_type in
++      {
++        mod_expr with
++        pmod_desc = Pmod_constraint (module_expr, module_type, modes);
++      }
+ 
+ let apply_config_on_structure_item stri =
+   try
+@@ -245,7 +248,7 @@ let apply_config_on_structure_item stri =
+         if should_keep_many ctds (fun ctd -> ctd.pci_attributes) = `keep then
+           Some stri
+         else None
+-    | Pstr_extension _ | Pstr_attribute _ -> Some stri
++    | _ -> Some stri
+   with Cfg_lang.Error { loc; error } ->
+     let ext = Location.error_extensionf ~loc "%s" error in
+     Some (Ast_builder.Default.pstr_extension ~loc ext [])
+@@ -256,7 +259,7 @@ let apply_config_on_signature_item sigi =
+     | Psig_typext { ptyext_attributes = attrs; _ }
+     | Psig_modtype { pmtd_attributes = attrs; _ }
+     | Psig_open { popen_attributes = attrs; _ }
+-    | Psig_include { pincl_attributes = attrs; _ }
++    | Psig_include ({ pincl_attributes = attrs; _ }, _)
+     | Psig_exception { ptyexn_attributes = attrs; _ }
+     | Psig_value { pval_attributes = attrs; _ }
+     | Psig_modtypesubst { pmtd_attributes = attrs; _ }
+@@ -285,7 +288,7 @@ let apply_config_on_signature_item sigi =
+         if should_keep_many ctds (fun ctd -> ctd.pci_attributes) = `keep then
+           Some sigi
+         else None
+-    | Psig_extension _ | Psig_attribute _ -> Some sigi
++    | _ -> Some sigi
+   with Cfg_lang.Error { loc; error } ->
+     let ext = Location.error_extensionf ~loc "%s" error in
+     Some (Ast_builder.Default.psig_extension ~loc ext [])
+@@ -297,12 +300,15 @@ let preprocess_impl str =
+       if eval_attr attr = `keep then rest else []
+   | _ -> List.filter_map apply_config_on_structure_item str
+ 
+-let preprocess_intf sigi =
+-  match sigi with
++let preprocess_intf sg =
++  let psg_items =
++  match sg.psg_items with
+   | { psig_desc = Psig_attribute attr; _ } :: rest
+     when is_config_tag attr.attr_name.txt ->
+       if eval_attr attr = `keep then rest else []
+-  | _ -> List.filter_map apply_config_on_signature_item sigi
++  | sigi -> List.filter_map apply_config_on_signature_item sigi
++  in
++  { sg with psg_items }
+ 
+ let () =
+   Driver.register_transformation tag ~aliases:[ short_tag ] ~preprocess_impl
+--- a/config/dune
++++ b/config/dune
+@@ -1,7 +1,7 @@
+ (library
+  (package config)
+- (name cfg)
+- (modules cfg)
++ (name config_target)
++ (modules config_target)
+  (foreign_stubs
+   (language c)
+   (names config_stubs)
+@@ -22,14 +22,14 @@
+  (modules cfg_lang_test)
+  (preprocess
+   (pps ppxlib.metaquot))
+- (libraries cfg_lang cfg))
++ (libraries cfg_lang config_target))
+ 
+ (library
+  (public_name config.ppx)
+  (name cfg_ppx)
+  (modules cfg_ppx)
+  (kind ppx_rewriter)
+- (libraries ppxlib cfg cfg_lang)
++ (libraries ppxlib config_target cfg_lang)
+  (preprocess
+   (pps ppxlib.metaquot)))
+ 

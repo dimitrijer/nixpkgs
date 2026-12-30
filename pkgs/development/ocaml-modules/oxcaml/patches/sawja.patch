@@ -1,0 +1,16 @@
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -126,11 +126,11 @@ safe.ml: safe_domain.ml safe_var.ml safe_state.ml safe_constraints.ml safe_solve
+ 	ocamlyacc $^
+ 
+ .ml.cmo:
+-	$(OCAMLC) $(INCLUDE) -c $<
++	$(OCAMLC) $(INCLUDE) $(FOR_PACK) -c $<
+ %.cmx %.o:%.ml
+ 	$(OCAMLOPT) $(INCLUDE) $(FOR_PACK) -c $<
+ .mli.cmi:
+-	$(OCAMLC) $(INCLUDE) -c $<
++	$(OCAMLC) $(INCLUDE) $(FOR_PACK) -c $<
+ 
+ sawja.cma: sawja_pack.cmo
+ 	$(OCAMLC) -a -o $@ $^

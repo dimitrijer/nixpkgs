@@ -1,0 +1,44 @@
+--- a/src/memprof.mli
++++ b/src/memprof.mli
+@@ -21,14 +21,32 @@
+     of allocation limits accounting. The sampling rate must also not be
+     lower than the default sampling rate of Memprof-limits. *)
+ 
+-#include "config.h"
++type allocation_source = Stdlib.Gc.Memprof.allocation_source =
++  | Normal
++  | Marshal
++  | Custom
++  | Map_file
+ 
+-#if HAS_LOWERCASE_RAW_STDLIB_NAMES = 0
+-include module type of Stdlib__Gc.Memprof
+-#else
+-include module type of Stdlib__gc.Memprof
+-#endif
++type allocation = Stdlib.Gc.Memprof.allocation = private
++  { n_samples : int;
++    size : int;
++    source : allocation_source;
++    callstack : Printexc.raw_backtrace }
+ 
+-with type allocation_source = Stdlib.Gc.Memprof.allocation_source
+-and type allocation = Stdlib.Gc.Memprof.allocation
+-and type ('minor, 'major) tracker = ('minor, 'major) Stdlib.Gc.Memprof.tracker
++type ('minor, 'major) tracker = ('minor, 'major) Stdlib.Gc.Memprof.tracker =
++  { alloc_minor : allocation -> 'minor option;
++    alloc_major : allocation -> 'major option;
++    promote : 'minor -> 'major option;
++    dealloc_minor : 'minor -> unit;
++    dealloc_major : 'major -> unit }
++
++type t
++
++val null_tracker : ('minor, 'major) tracker
++val start :
++  sampling_rate:float ->
++  ?callstack_size:int ->
++  ('minor, 'major) tracker ->
++  t
++val stop : unit -> unit
++val discard : t -> unit

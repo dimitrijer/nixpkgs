@@ -1,0 +1,22 @@
+--- a/compiler/maincompile.ml
++++ b/compiler/maincompile.ml
+@@ -55,7 +55,7 @@ let parse_file filename =
+       List.iter ~f:(Ppexec.exec
+                       (fun l -> Buffer.add_string buf
+                           (Printf.sprintf "##line %d\n" l))
+-                      (Buffer.add_string buf))
++                      (fun s -> Buffer.add_string buf s))
+         (if !Flags.camltk then Code.Define "CAMLTK" :: code_list
+         else code_list);
+       Lexing.from_string (Buffer.contents buf)
+--- a/lib/Makefile
++++ b/lib/Makefile
+@@ -42,7 +42,7 @@ SUPPORT=../support/support.cmo ../support/rawwidget.cmo \
+ 
+ TKOBJS=$(SUPPORT) $(LABLTKOBJS) $(CAMLTKOBJS)
+ 
+-TOPLEVELLIBS=ocamlcommon.cma ocamlbytecomp.cma ocamltoplevel.cma
++TOPLEVELLIBS=ocamlcommon.cma ocamlfrontend.cma ocamlbytecomp.cma ocamltoplevel.cma
+ 
+ TOPLEVELSTART=topstart.cmo
+ 

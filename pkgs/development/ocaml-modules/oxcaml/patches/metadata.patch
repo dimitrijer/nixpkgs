@@ -1,0 +1,22 @@
+--- a/src/metadataBase.ml
++++ b/src/metadataBase.ml
+@@ -152,7 +152,7 @@ module Reader = struct
+   let with_file ?custom_parser f fname =
+     let fd = Unix.openfile fname [Unix.O_RDONLY; Unix.O_CLOEXEC] 0o644 in
+     let file =
+-      let read = Unix.read fd in
++      let read buf ofs len = Unix.read fd buf ofs len in
+       let read_ba len =
+         let pos = Int64.of_int (Unix.lseek fd 0 Unix.SEEK_CUR) in
+         let ba =
+--- a/src/metadataID3v2.ml
++++ b/src/metadataID3v2.ml
+@@ -518,7 +518,7 @@ type text_encoding = [ `ISO_8859_1 | `UTF_8 | `UTF_16 | `UTF_16LE | `UTF_16BE ]
+ type frame_data = [ `Text of text_encoding * string | `Binary of string ]
+ type frame = { id : frame_id; data : frame_data; flags : frame_flag list }
+ 
+-let write_string ~buf = Buffer.add_string buf
++let write_string ~buf s = Buffer.add_string buf s
+ let write_int32 ~buf n = Buffer.add_int32_be buf (Int32.of_int n)
+ let write_int16 ~buf n = Buffer.add_int16_be buf n
+ let write_int ~buf n = Buffer.add_char buf (char_of_int n)

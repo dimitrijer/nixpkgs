@@ -1,0 +1,41 @@
+--- a/pgx/src/access.mli
++++ b/pgx/src/access.mli
+@@ -1,6 +1,6 @@
+ type t =
+   | Read_write
+   | Read_only
+-[@@deriving sexp]
++[@@deriving sexp ~portable]
+ 
+ val to_string : t -> string
+--- a/pgx/src/error_response.mli
++++ b/pgx/src/error_response.mli
+@@ -4,7 +4,7 @@ type t =
+   ; message : string
+   ; custom : (char * string) list
+   }
+-[@@deriving sexp]
++[@@deriving sexp ~portable]
+ 
+ val should_print : t -> verbose:int -> bool
+ val to_string : ?verbose:bool -> t -> string
+--- a/pgx/src/isolation.mli
++++ b/pgx/src/isolation.mli
+@@ -4,6 +4,6 @@ type t =
+   | Repeatable_read
+   | Read_committed
+   | Read_uncommitted
+-[@@deriving sexp]
++[@@deriving sexp ~portable]
+ 
+ val to_string : t -> string
+--- a/pgx/src/result_desc.mli
++++ b/pgx/src/result_desc.mli
+@@ -8,6 +8,6 @@ type t =
+   ; length : int (** Length of the field. *)
+   ; modifier : int32 (** Type modifier. *)
+   }
+-[@@deriving sexp]
++[@@deriving sexp ~portable]
+ 
+ val of_row_desc : Row_desc.t -> t

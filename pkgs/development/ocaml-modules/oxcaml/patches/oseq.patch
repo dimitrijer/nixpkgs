@@ -1,0 +1,16 @@
+--- a/src/OSeq.mli
++++ b/src/OSeq.mli
+@@ -1,6 +1,6 @@
+ (** OSeq: Functional Iterators *)
+ 
+-type 'a t = 'a Seq.t
++type ('a : value_or_null) t = 'a Seq.t
+ type 'a seq = 'a Seq.t (* alias *)
+ type 'a iter = ('a -> unit) -> unit
+ type 'a gen = unit -> 'a option
+@@ -660,4 +660,4 @@ module Traverse (M : MONAD) : sig
+   val map_m : ('a -> 'b M.t) -> 'a t -> 'b t M.t
+ end
+ 
+-include module type of Seq with type 'a node = 'a Seq.node and type 'a t := 'a t
++include module type of Seq with type ('a : value_or_null) node = 'a Seq.node and type ('a : value_or_null) t := 'a Seq.t

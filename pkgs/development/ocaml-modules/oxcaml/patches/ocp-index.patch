@@ -1,0 +1,332 @@
+--- a/libs/dune
++++ b/libs/dune
+@@ -4,7 +4,7 @@
+  (preprocess
+   (action
+    (run %{bin:cppo} -V OCAML:%{ocaml_version} %{input-file})))
+- (libraries compiler-libs compiler-libs.common ocp-indent.lexer
++ (libraries compiler-libs compiler-libs.common compiler-libs.frontend ocp-indent.lexer
+    ocp-indent.utils)
+  (wrapped false)
+  (flags :standard -w -9))
+--- a/libs/indexBuild.ml
++++ b/libs/indexBuild.ml
+@@ -161,7 +161,7 @@ let ty_of_sig_item =
+   | Types.Sig_value(id, decl, _) -> tree_of_value_description id decl
+   | Types.Sig_type(id, decl, rs, _) -> tree_of_type_declaration id decl rs
+   | Types.Sig_typext(id, decl, es, _) -> tree_of_extension_constructor id decl es
+-  | Types.Sig_module(id, _, { Types.md_type }, rs, _) -> tree_of_module id md_type rs
++  | Types.Sig_module(id, _, decl, rs, _) -> Out_type.tree_of_module id decl rs
+   | Types.Sig_modtype(id, decl, _) -> tree_of_modtype_declaration id decl
+   | Types.Sig_class(id, decl, rs, _) -> tree_of_class_declaration id decl rs
+   | Types.Sig_class_type(id, decl, rs, _) -> tree_of_cltype_declaration id decl rs
+@@ -217,7 +217,8 @@ let qualify_ty (parents:parents) ty =
+ #else
+     | Otyp_alias (ty, str) -> Otyp_alias (aux ty, str)
+ #endif
+-    | Otyp_arrow (str, ty1, ty2) -> Otyp_arrow (str, aux ty1, aux ty2)
++    | Otyp_arrow (str, modes, ty1, ty2) -> Otyp_arrow (str, modes, aux ty1, aux ty2)
++    | Otyp_ret (mode, ty) -> Otyp_ret (mode, aux ty)
+ #if OCAML_VERSION >= (5,1,0)
+     | Otyp_class (id, tylist) -> Otyp_class (qualify id, List.map aux tylist)
+ #else
+@@ -243,7 +244,7 @@ let qualify_ty (parents:parents) ty =
+ #endif
+     | Otyp_record (strbltylist) ->
+ #if OCAML_VERSION >= (5,4,0)
+-        Otyp_record (List.map (fun {olab_name; olab_mut; olab_atomic; olab_type} -> {olab_name; olab_mut; olab_atomic; olab_type = aux olab_type}) strbltylist)
++        Otyp_record (List.map (fun l -> {l with olab_type = aux l.olab_type}) strbltylist)
+ #elif OCAML_VERSION >= (5,3,0)
+         Otyp_record (List.map (fun {olab_name; olab_mut; olab_type} -> {olab_name; olab_mut; olab_type = aux olab_type}) strbltylist)
+ #else
+@@ -253,10 +254,11 @@ let qualify_ty (parents:parents) ty =
+     | Otyp_sum (strtylisttyoptlist) ->
+         Otyp_sum
+ #if OCAML_VERSION >= (4,14,0)
+-          (List.map (fun {ocstr_name = str; ocstr_args = tylist; ocstr_return_type = tyopt} ->
+-               {ocstr_name = str; ocstr_args = List.map aux tylist;
+-                ocstr_return_type = match tyopt with Some ty -> Some (aux ty)
+-                                                   | None -> None})
++          (List.map (fun c ->
++               {c with
++                ocstr_args = List.map (fun (ty, m) -> aux ty, m) c.ocstr_args;
++                ocstr_return_type =
++                  Option.map (fun (vars, ty) -> vars, aux ty) c.ocstr_return_type})
+ #else
+           (List.map (fun (str,tylist,tyopt) ->
+                str, List.map aux tylist,
+@@ -292,6 +294,8 @@ let qualify_ty (parents:parents) ty =
+ #endif
+     | Otyp_open -> Otyp_open
+     | Otyp_attribute (ty,attr) -> Otyp_attribute (aux ty, attr)
++    (* OxCaml's own types *)
++    | ty -> ty
+ #if OCAML_VERSION >= (5, 5, 0)
+     | Otyp_external s -> Otyp_external s
+     | Otyp_functor (str, id, out_pkg, ty) ->
+@@ -325,7 +329,8 @@ let qualify_ty_in_sig_item (parents:parents) =
+ 
+   | Osig_typext (constr, es) ->
+       Osig_typext ({ constr with
+-                     oext_args = List.map qual constr.oext_args }, es)
++                     oext_args =
++                       List.map (fun (ty, m) -> qual ty, m) constr.oext_args }, es)
+ 
+   | out_sig -> out_sig (* don't get down in modules, classes and their types *)
+ 
+@@ -435,7 +440,8 @@ let trie_of_type_decl ?comments info ty_decl =
+ #if OCAML_VERSION >= (5,5,0)
+   | Types.Type_external _ -> [], comments
+ #endif
+-  | Types.Type_record (fields,_repr) ->
++  | Types.Type_record_unboxed_product _ -> [], comments
++  | Types.Type_record (fields,_repr,_) ->
+       List.map
+         (fun { Types.ld_id; ld_type; ld_attributes } ->
+ #if OCAML_VERSION >= (4,14,0)
+@@ -450,7 +456,9 @@ let trie_of_type_decl ?comments info ty_decl =
+                 otype_type    = ty;
+                 otype_private = Asttypes.Public;
+     #if OCAML_VERSION >= (4,10,0)
+-                otype_immediate = Type_immediacy.Unknown;
++                otype_jkind = None;
++                otype_or_null_attribute = None;
++                otype_attributes = [];
+     #else
+                 otype_immediate = false;
+     #endif
+@@ -479,7 +487,7 @@ let trie_of_type_decl ?comments info ty_decl =
+         fields,
+       comments
+ #if OCAML_VERSION >= (4, 13, 0)
+-  | Types.Type_variant (variants, _rep) ->
++  | Types.Type_variant (variants, _rep, _) ->
+ #else
+   | Types.Type_variant variants ->
+ #endif
+@@ -488,7 +496,9 @@ let trie_of_type_decl ?comments info ty_decl =
+           let ty =
+             let params = match cd_args with
+               | Cstr_tuple [] -> Outcometree.Otyp_sum []
+-              | Cstr_tuple (param::_ as l) ->
++              | Cstr_tuple (_::_ as l) ->
++                     let l = List.map (fun arg -> arg.Types.ca_type) l in
++                     let param = List.hd l in
+ #if OCAML_VERSION >= (4,14,0)
+                      Printtyp.tree_of_typexp Printtyp.Type
+ #else
+@@ -518,9 +528,12 @@ let trie_of_type_decl ?comments info ty_decl =
+ #if OCAML_VERSION >= (5,3,0)
+                          {
+                            Outcometree.olab_name = Ident.name l.Types.ld_id;
+-                           olab_mut = l.ld_mutable;
++                           olab_mut =
++                             (match l.ld_mutable with
++                              | Types.Immutable -> Om_immutable
++                              | Types.Mutable _ -> Om_mutable (None, Nonatomic));
+ #if OCAML_VERSION >= (5,4,0)
+-                           olab_atomic = l.ld_atomic;
++                           olab_modalities = [];
+ #endif
+                            olab_type = Printtyp.tree_of_typexp Printtyp.Type l.ld_type;
+                          }
+@@ -542,7 +555,9 @@ let trie_of_type_decl ?comments info ty_decl =
+                 otype_type    = params;
+                 otype_private = Asttypes.Public;
+     #if OCAML_VERSION >= (4,10,0)
+-                otype_immediate = Type_immediacy.Unknown;
++                otype_jkind = None;
++                otype_or_null_attribute = None;
++                otype_attributes = [];
+     #else
+                 otype_immediate = false;
+     #endif
+@@ -654,7 +669,7 @@ let rec trie_of_sig_item
+     | Types.Sig_module
+         (id, presence,
+   #if OCAML_VERSION >= (4,10,0)
+-         ({Types.md_type = Types.Mty_functor (_,s)} as funct),
++         ({Types.md_type = Types.Mty_functor (_, s, _)} as funct),
+   #else
+          ({Types.md_type = Types.Mty_functor (_,_,s)} as funct),
+   #endif
+@@ -664,7 +679,7 @@ let rec trie_of_sig_item
+         sig_item_contents (Types.Sig_module (id, presence, funct, is_rec, visibility))
+     | Types.Sig_modtype
+   #if OCAML_VERSION >= (4,10,0)
+-      (id, ({Types.mtd_type = Some (Types.Mty_functor (_,s))} as funct), visibility)
++      (id, ({Types.mtd_type = Some (Types.Mty_functor (_, s, _))} as funct), visibility)
+   #else
+       (id, ({Types.mtd_type = Some (Types.Mty_functor (_,_,s))} as funct), visibility)
+   #endif
+@@ -764,7 +779,9 @@ let rec trie_of_sig_item
+                     otype_type    = ty;
+                     otype_private = Asttypes.Public;
+     #if OCAML_VERSION >= (4,10,0)
+-                    otype_immediate = Type_immediacy.Unknown;
++                    otype_jkind = None;
++                otype_or_null_attribute = None;
++                otype_attributes = [];
+     #else
+                     otype_immediate = false;
+     #endif
+@@ -815,12 +832,12 @@ let rec lookup_trie_of_module_expr parents t path = function
+   (* | Typedtree.Tmod_apply (e,_,_) *) ->
+       lookup_trie_of_module_expr parents t path e.mod_desc
+ #if OCAML_VERSION >= (4,10,0)
+-  | Typedtree.Tmod_apply ({ mod_desc = Typedtree.Tmod_functor(Typedtree.Named (Some id, _, _),f) },
++  | Typedtree.Tmod_apply ({ mod_desc = Typedtree.Tmod_functor(Typedtree.Named (Some id, _, _, _),f,_) },
+ #else
+   | Typedtree.Tmod_apply ({ mod_desc = Typedtree.Tmod_functor(id,_,_,f) },
+ #endif
+                           { mod_desc = Typedtree.Tmod_ident (arg,_)
+-                                     | Typedtree.Tmod_constraint ({mod_desc = Typedtree.Tmod_ident (arg,_)},_,_,_)  },_) ->
++                                     | Typedtree.Tmod_constraint ({mod_desc = Typedtree.Tmod_ident (arg,_)},_,_,_)  },_,_,_) ->
+       let id_name = Ident.name id in
+       let t = lookup_trie_of_module_expr parents t path f.Typedtree.mod_desc in
+       debug "Grafting %s at %s\n" id_name (modpath_to_string (path_of_ocaml arg));
+@@ -836,7 +853,7 @@ let rec extract_includes_from_submodule_sig parents t path name = function
+       ) in
+       IndexTrie.graft_lazy t (modpath_to_key [name]) sub_includes
+ #if OCAML_VERSION >= (4,10,0)
+-  | Typedtree.Tmty_functor (_,e)
++  | Typedtree.Tmty_functor (_,e,_)
+ #else
+   | Typedtree.Tmty_functor (_,_,_,e)
+ #endif
+@@ -859,12 +876,12 @@ and get_includes_impl parents t path ttree_struct =
+         IndexTrie.graft_lazy t (modpath_to_key [name]) sub_includes
+     (* | Typedtree.Tmod_functor (arg_id,_,arg_t,e) *)
+ #if OCAML_VERSION >= (4,10,0)
+-    | Typedtree.Tmod_apply ({ mod_desc = Typedtree.Tmod_functor(Typedtree.Named (Some id, _, _),f) },
++    | Typedtree.Tmod_apply ({ mod_desc = Typedtree.Tmod_functor(Typedtree.Named (Some id, _, _, _),f,_) },
+ #else
+     | Typedtree.Tmod_apply ({ mod_desc = Typedtree.Tmod_functor(id,_,_,f) },
+ #endif
+                             { mod_desc = Typedtree.Tmod_ident (arg,_)
+-                                       | Typedtree.Tmod_constraint ({mod_desc = Typedtree.Tmod_ident (arg,_)},_,_,_)  },_) ->
++                                       | Typedtree.Tmod_constraint ({mod_desc = Typedtree.Tmod_ident (arg,_)},_,_,_)  },_,_,_) ->
+         let id_name = Ident.name id in
+         debug "Grafting %s at %s\n" id_name (modpath_to_string (path_of_ocaml arg));
+         let functor_arg = lazy (
+@@ -875,7 +892,7 @@ and get_includes_impl parents t path ttree_struct =
+           (IndexTrie.graft_lazy t (modpath_to_key [id_name]) functor_arg)
+           name f.Typedtree.mod_desc
+ #if OCAML_VERSION >= (4,10,0)
+-    | Typedtree.Tmod_functor (_,e)
++    | Typedtree.Tmod_functor (_,e,_)
+ #else
+     | Typedtree.Tmod_functor (_,_,_,e)
+ #endif
+@@ -931,7 +948,7 @@ and get_includes_sig parents t path ttree_sig =
+   List.fold_left (fun t sig_item ->
+       match sig_item.Typedtree.sig_desc with
+       | Typedtree.Tsig_include
+-          { Typedtree.incl_mod = { Typedtree.mty_desc = e }} ->
++          ({ Typedtree.incl_mod = { Typedtree.mty_desc = e }}, _) ->
+           extract_includes t e
+       | Typedtree.Tsig_module
+           { Typedtree.md_id ; md_type = { Typedtree.mty_desc } } ->
+@@ -1101,7 +1118,7 @@ let load_cmi ~qualify root t modul orig_file =
+                in
+                List.fold_left IndexTrie.append t chld)
+             IndexTrie.empty
+-            info.Cmi_format.cmi_sign
++            (fst info.Cmi_format.cmi_sign)
+         ) in
+         let t = Lazy.force lazy_t in
+         debug " %.3fs ; done\n%!" (chrono());
+--- a/libs/indexOut.ml
++++ b/libs/indexOut.ml
+@@ -127,7 +127,7 @@ module IndexFormat = struct
+ #if OCAML_VERSION >= (5,3,0)
+         let print_field fmt {olab_name; olab_mut; olab_type} =
+           Format.fprintf fmt "@[<2>%s%s :@ @[%a@]@];"
+-            (match olab_mut with Mutable -> "mutable " | Immutable -> "")
++            (match olab_mut with Om_mutable _ -> "mutable " | Om_immutable -> "")
+             olab_name
+             (Format_doc.compat !Oprint.out_type) olab_type
+ #else
+@@ -151,7 +151,8 @@ module IndexFormat = struct
+ #else
+         let print_variant fmt (name, tyl, ret_type_opt) =
+ #endif
+-          match ret_type_opt with
++          let tyl = List.map fst tyl in
++          match Option.map snd ret_type_opt with
+           | None ->
+               if tyl = [] then Format.pp_print_string fmt name
+               else
+@@ -194,14 +195,15 @@ module IndexFormat = struct
+           (fun fmt () ->
+             Format.pp_print_char fmt ','; Format.pp_print_space fmt ())
+           fmt
+-          oext_args
++          (List.map fst oext_args)
+     | Osig_modtype (_,mtyp)
+-    | Osig_module (_,mtyp,_) ->
++    | Osig_module (_,mtyp,_,_) ->
+         Format_doc.compat !Oprint.out_module_type fmt mtyp
+     | Osig_type ({ otype_type },_) ->
+         tydecl fmt otype_type
+     | Osig_value {oval_type} ->
+         Format_doc.compat !Oprint.out_type fmt oval_type
++    | Osig_jkind _
+     | Osig_ellipsis ->
+         Format.fprintf fmt "..."
+ 
+--- a/libs/indexPredefined.ml
++++ b/libs/indexPredefined.ml
+@@ -31,7 +31,8 @@ let mktype name ?(params=[]) ?(def=Otyp_abstract) doc = {
+         otype_params  = List.map (fun v ->
+                             { ot_non_gen = false;
+                               ot_name = v;
+-                              ot_variance = Asttypes.(NoVariance, NoInjectivity) }
++                              ot_variance = Asttypes.(NoVariance, NoInjectivity);
++                              ot_jkind = None }
+                           ) params;
+   #elif OCAML_VERSION >= (4,12,0)
+         otype_params  = List.map (fun v -> v,Asttypes.(NoVariance, NoInjectivity)) params;
+@@ -41,7 +42,9 @@ let mktype name ?(params=[]) ?(def=Otyp_abstract) doc = {
+         otype_type    = def;
+         otype_private = Asttypes.Public;
+     #if OCAML_VERSION >= (4,10,0)
+-        otype_immediate = Type_immediacy.Unknown;
++        otype_jkind = None;
++        otype_or_null_attribute = None;
++        otype_attributes = [];
+     #else
+         otype_immediate = false;
+     #endif
+@@ -74,7 +77,9 @@ let mkvariant name parent params = {
+ #endif
+         otype_private = Asttypes.Public;
+     #if OCAML_VERSION >= (4,10,0)
+-        otype_immediate = Type_immediacy.Unknown;
++        otype_jkind = None;
++        otype_or_null_attribute = None;
++        otype_attributes = [];
+     #else
+         otype_immediate = false ;
+     #endif
+@@ -100,7 +105,7 @@ let mkexn name params doc = {
+         oext_name        = name;
+         oext_type_name   = "exn";
+         oext_type_params = [];
+-        oext_args        = params;
++        oext_args        = List.map (fun ty -> ty, []) params;
+         oext_ret_type    = None;
+         oext_private     = Asttypes.Public }, Oext_exception));
+   loc_sig = Lazy.from_val Location.none;
+@@ -129,8 +134,9 @@ let constr ?(params=[]) name =
+ #if OCAML_VERSION >= (4,14,0)
+ let out_constr ~name ~args ~ret = {
+   Outcometree.ocstr_name = name;
+-  Outcometree.ocstr_args = args;
+-  Outcometree.ocstr_return_type = ret;
++  Outcometree.ocstr_args = List.map (fun ty -> ty, []) args;
++  Outcometree.ocstr_return_type = Option.map (fun ty -> [], ty) ret;
++  Outcometree.ocstr_all_void = false;
+ }
+ #else
+ let out_constr ~name ~args ~ret = (name, args, ret)

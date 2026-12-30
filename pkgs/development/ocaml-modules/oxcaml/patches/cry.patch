@@ -1,0 +1,13 @@
+--- a/src/cry.ml
++++ b/src/cry.ml
+@@ -118,8 +118,8 @@ let unix_socket transport fd : socket =
+       in
+       wait_for ?log event d
+ 
+-    method write = Unix.write fd
+-    method read = Unix.read fd
++    method write buf ofs len = Unix.write fd buf ofs len
++    method read buf ofs len = Unix.read fd buf ofs len
+     method close = Unix.close fd
+   end
+ 

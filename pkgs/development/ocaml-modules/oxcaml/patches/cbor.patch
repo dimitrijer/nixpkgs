@@ -1,0 +1,11 @@
+--- a/src/CBOR.ml
++++ b/src/CBOR.ml
+@@ -199,7 +199,7 @@ let decode s : t =
+ 
+ let to_diagnostic item =
+   let b = Buffer.create 10 in
+-  let put = Buffer.add_string b in
++  let put s = Buffer.add_string b s in
+   let rec write = function
+   | `Null -> put "null"
+   | `Bool false -> put "false"

@@ -1,0 +1,8 @@
+--- a/src/gdkPixbuf.ml
++++ b/src/gdkPixbuf.ml
+@@ -244,4 +244,4 @@ external save_to_callback :
+   (string -> unit) -> unit = "ml_gdk_pixbuf_save_to_callback"
+ 
+ let save_to_buffer pb ~typ ?options buffer =
+-  save_to_callback pb ~typ ?options (Buffer.add_string buffer)
++  save_to_callback pb ~typ ?options (fun s -> Buffer.add_string buffer s)

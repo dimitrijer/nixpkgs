@@ -1,0 +1,107 @@
+--- a/ppx/mapper.ml
++++ b/ppx/mapper.ml
+@@ -226,7 +226,7 @@ let rec arity {pexp_desc; _} =
+       List.fold_right (fun param acc ->
+           match param.pparam_desc with
+           | Pparam_val (label, _, { ppat_desc = Ppat_constraint (
+-              _, ({ ptyp_desc = Ptyp_poly _ ; _ } as typ)
++              _, Some ({ ptyp_desc = Ptyp_poly _ ; _ } as typ), _
+             ) ; _ }) ->
+               (* Function parameters can be polymorphic since OCaml 5.5.
+                  Before 5.5, this case is never reached. A polymorphic argument
+@@ -244,7 +244,7 @@ let rec arity {pexp_desc; _} =
+               | _ -> Param_val { label ; poly_annot = Some typ } :: acc
+               end
+           | Pparam_val (Optional _ as label, _, (
+-              { ppat_desc = Ppat_constraint ({ ppat_desc = Ppat_unpack _ ; _ }, _) ; _ }
++              { ppat_desc = Ppat_constraint ({ ppat_desc = Ppat_unpack _ ; _ }, _, _) ; _ }
+             | { ppat_desc = Ppat_unpack _ ; _ }
+             )) ->
+               (* If a module argument is optional, then it can be non-static, and
+@@ -253,7 +253,7 @@ let rec arity {pexp_desc; _} =
+               Param_val { label ; poly_annot = None } :: acc
+           | Pparam_val (label, _, { ppat_desc = Ppat_constraint (
+               ({ ppat_desc = Ppat_unpack _ ; _ } as unpack),
+-              ({ ptyp_desc = Ptyp_package _ ; _ } as ptyp)
++              Some ({ ptyp_desc = Ptyp_package _ ; _ } as ptyp), _
+             ) ; _ }) ->
+               (* Between OCaml 5.4 and 5.5, this will be migrated up to a module-
+                  dependent function unless the `unpack` pattern has a magic attribute
+@@ -268,11 +268,11 @@ let rec arity {pexp_desc; _} =
+               Param_module { label ; unpack ; ptyp = None } :: acc
+           | Pparam_val (label, _, _) ->
+               Param_val { label ; poly_annot = None } :: acc
+-          | Pparam_newtype { txt; _} ->
++          | Pparam_newtype ({ txt; _}, _) ->
+               Param_newtype txt :: acc
+         ) param_list body_arity
+-  | Pexp_newtype (_, e) -> arity e
+-  | Pexp_constraint (e, _) -> arity e
++  | Pexp_newtype (_, _, e) -> arity e
++  | Pexp_constraint (e, _, _) -> arity e
+   | Pexp_poly (e, _) -> arity e
+   | _ -> []
+ 
+@@ -283,7 +283,7 @@ let rec wrap_landmark_method ctx landmark loc ({pexp_desc; _} as expr) =
+         match e with
+         | Pfunction_body e ->
+             let ret_type =
+-              match tc_opt with
++              match tc_opt.ret_type_constraint with
+               | Some (Pconstraint typ) -> Some typ
+               | _ -> None
+             in
+@@ -343,7 +343,7 @@ let eta_expand f t n =
+           let pparam_desc =
+             match param with
+             | Param_newtype newtype_name ->
+-                Pparam_newtype (mknoloc newtype_name)
++                Pparam_newtype (mknoloc newtype_name, None)
+             | Param_val { label = l ; poly_annot } ->
+                 let var_pat = Pat.var (mknoloc x) in
+                 let typed_pat =
+@@ -366,7 +366,9 @@ let eta_expand f t n =
+           { pparam_loc = Location.none; pparam_desc }
+         ) vars
+     in
+-    { body with pexp_desc = Pexp_function (params, None, Pfunction_body body) }
++    { body with pexp_desc = Pexp_function (params,
++        { mode_annotations = [] ; ret_mode_annotations = [] ; ret_type_constraint = None },
++        Pfunction_body body) }
+   else
+     List.fold_right (fun (param, _) acc ->
+         match param with
+@@ -378,13 +380,13 @@ let eta_expand f t n =
+ 
+ let rec not_a_constant expr = match expr.pexp_desc with
+   | Pexp_constant _ | Pexp_ident _ -> false
+-  | Pexp_coerce (e, _, _) | Pexp_poly (e, _) | Pexp_constraint (e, _) -> not_a_constant e
++  | Pexp_coerce (e, _, _) | Pexp_poly (e, _) | Pexp_constraint (e, _, _) -> not_a_constant e
+   | _ -> true
+ 
+ let rec name_of_pattern pat =
+   match pat.ppat_desc with
+   | Ppat_var {txt; _} -> Some txt
+-  | Ppat_constraint (pat, _) -> name_of_pattern pat
++  | Ppat_constraint (pat, _, _) -> name_of_pattern pat
+   | _ -> None
+ 
+ let inline_attribute =
+@@ -536,7 +538,7 @@ let mapper =
+ 
+     method! expression expr ((_, ctx) as acc) =
+       let expr = match expr with
+-        | ({pexp_desc = Pexp_let (rec_flag, vbs, body); _} as expr) ->
++        | ({pexp_desc = Pexp_let (mut, rec_flag, vbs, body); _} as expr) ->
+             let vbs, new_vbs =
+               let value_binding vb =
+                 fst (self # value_binding vb acc)
+@@ -550,7 +552,7 @@ let mapper =
+               else
+                 Exp.let_ Nonrecursive new_vbs body
+             in
+-            { expr with pexp_desc = Pexp_let (rec_flag, vbs, body) }
++            { expr with pexp_desc = Pexp_let (mut, rec_flag, vbs, body) }
+         | expr -> fst (super # expression expr acc)
+       in
+       let {pexp_attributes; pexp_loc; _} = expr in

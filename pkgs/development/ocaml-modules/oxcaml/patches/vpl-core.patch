@@ -1,0 +1,15 @@
+--- a/ocaml/datatypes/Scalar.ml
++++ b/ocaml/datatypes/Scalar.ml
+@@ -99,9 +99,9 @@ module Rat = struct
+ 	let u = Q.one
+ 	let negU = Q.minus_one
+ 
+-	let cmp = Q.compare
+-	let le = Q.leq
+-	let lt = Q.lt
++	let cmp x y = Q.compare x y
++	let le x y = Q.leq x y
++	let lt x y = Q.lt x y
+ 	let cmpz q = -(Q.sign q)
+ 
+ 	let isZ : t -> bool

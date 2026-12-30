@@ -1,0 +1,29 @@
+--- a/src/lib/xmlrpc.ml
++++ b/src/lib/xmlrpc.ml
+@@ -85,7 +85,7 @@ let rec add_value ?(strict = false) f = function
+ 
+ let to_string ?(strict = false) x =
+   let buf = Buffer.create 128 in
+-  add_value ~strict (Buffer.add_string buf) x;
++  add_value ~strict (fun s -> Buffer.add_string buf s) x;
+   Buffer.contents buf
+ 
+ 
+@@ -98,7 +98,7 @@ let to_a ?(strict = false) ~empty ~append x =
+ let string_of_call ?(strict = false) call =
+   let module B = Buffer in
+   let buf = B.create 1024 in
+-  let add = B.add_string buf in
++  let add s = B.add_string buf s in
+   add "<?xml version=\"1.0\"?>";
+   add "<methodCall><methodName>";
+   add (encode call.name);
+@@ -127,7 +127,7 @@ let add_response ?(strict = false) add response =
+ let string_of_response ?(strict = false) response =
+   let module B = Buffer in
+   let buf = B.create 256 in
+-  let add = B.add_string buf in
++  let add s = B.add_string buf s in
+   add_response ~strict add response;
+   B.contents buf
+ 

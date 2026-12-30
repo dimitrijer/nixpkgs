@@ -1,0 +1,11 @@
+--- a/src/server/Ocsigen/extensions.ml
++++ b/src/server/Ocsigen/extensions.ml
+@@ -516,7 +516,7 @@ let register, parse_config_item, get_init_exn_handler =
+   let ref_fun_site = ref default_parse_config in
+   ( (fun ?fun_site
+       ?end_init
+-      ?(exn_handler = raise)
++      ?(exn_handler = fun e -> raise e)
+       ?(respect_pipeline = false)
+       () ->
+       if respect_pipeline then Config.set_respect_pipeline ();

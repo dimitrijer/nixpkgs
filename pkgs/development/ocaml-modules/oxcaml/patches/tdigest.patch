@@ -1,0 +1,107 @@
+--- a/src/cmap.ml
++++ b/src/cmap.ml
+@@ -42,7 +42,7 @@ module Using_comparator = struct
+     match of_iteri ~comparator ~iteri:(Hashtbl.iteri hashtbl) with
+     | `Ok map -> map
+     | `Duplicate_key key ->
+-      Error.create "Map.of_hashtbl_exn: duplicate key" key comparator.sexp_of_t |> Error.raise
++      Error.create "Map.of_hashtbl_exn: duplicate key" key (Comparator.sexp_of_t comparator) |> Error.raise
+ 
+   let tree_of_hashtbl_exn ~comparator hashtbl = to_tree (of_hashtbl_exn ~comparator hashtbl)
+ 
+--- a/src/dune
++++ b/src/dune
+@@ -1,6 +1,8 @@
+ (library
+   (name tdigest)
+   (public_name tdigest)
++  ; copies the internals of an older Base
++  (modules :standard \ cmap)
+   (libraries
+     base
+   )
+--- a/src/tdigest.ml
++++ b/src/tdigest.ml
+@@ -1,5 +1,63 @@
+ open! Base
+-module Map = Cmap
++
++module Map = struct
++  include Map
++
++  (* Base's functions take local arguments, so they do not match [M]. *)
++  module Eta = struct
++    let is_empty t = Map.is_empty t
++
++    let length t = Map.length t
++
++    let min_elt t = Map.min_elt t
++
++    let max_elt t = Map.max_elt t
++
++    let iter t ~f = Map.iter t ~f
++
++    let map t ~f = Map.map t ~f
++
++    let fold t ~init ~f = Map.fold t ~init ~f
++
++    let fold_right t ~init ~f = Map.fold_right t ~init ~f
++
++    let binary_search t ~compare which key = Map.binary_search t ~compare which key
++
++    let add_exn t ~key ~data = Map.add_exn t ~key ~data
++
++    let remove t key = Map.remove t key
++  end
++
++  module Make_tree (Key : Comparator.S) = struct
++    let comparator = Key.comparator
++
++    let empty = Tree.empty_without_value_restriction
++
++    let is_empty t = Tree.is_empty t
++
++    let length t = Tree.length t
++
++    let min_elt t = Tree.min_elt t
++
++    let max_elt t = Tree.max_elt t
++
++    let iter t ~f = Tree.iter t ~f
++
++    let map t ~f = Tree.map t ~f
++
++    let fold t ~init ~f = Tree.fold t ~init ~f
++
++    let fold_right t ~init ~f = Tree.fold_right t ~init ~f
++
++    let binary_search t ~compare which key =
++      Tree.binary_search t ~compare which key ~comparator
++
++    let add_exn t ~key ~data = Tree.add_exn t ~key ~data ~comparator
++
++    let remove t key = Tree.remove t key ~comparator
++  end
++end
++
+ open Option.Monad_infix
+ 
+ type delta =
+@@ -296,7 +354,7 @@ module Make (M : M) = struct
+           {
+             stats with
+             compress_count = Int.succ stats.compress_count;
+-            auto_compress_count = (if auto then Int.succ else Fn.id) stats.auto_compress_count;
++            auto_compress_count = (if auto then Int.succ else fun x -> x) stats.auto_compress_count;
+           };
+       }
+     in
+@@ -501,7 +559,7 @@ module M = Make (struct
+ 
+   let empty = Map.empty (module Float)
+ 
+-  module Map = Map
++  module Map = Map.Eta
+ end)
+ 
+ module Marshallable = Make (struct

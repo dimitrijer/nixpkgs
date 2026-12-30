@@ -1,0 +1,22 @@
+--- a/src/ppx_mikmatch.ml
++++ b/src/ppx_mikmatch.ml
+@@ -168,7 +168,7 @@ let transformation =
+               let _ppx_mikmatch_v = [%e e] in
+               [%e cases]],
+             List.map (fun b -> TopLevel, b) binding @ acc )
+-        | Pexp_let (rec_flag, vbs, body) ->
++        | Pexp_let (Immutable, rec_flag, vbs, body) ->
+           let processed_vbs, new_bindings =
+             List.fold_left
+               (fun (vbs_acc, bindings_acc) vb ->
+--- a/src/transformations.ml
++++ b/src/transformations.ml
+@@ -332,7 +332,7 @@ let transform_destructuring_let ~loc pattern_str expr =
+     |> Regexp.check_alternation_captures ~loc r
+   in
+ 
+-  { pvb_pat = lhs_pattern; pvb_expr = rhs_expr; pvb_constraint = None; pvb_attributes = []; pvb_loc = loc }, [ re_binding ]
++  { pvb_pat = lhs_pattern; pvb_expr = rhs_expr; pvb_constraint = None; pvb_is_poly = false; pvb_modes = []; pvb_attributes = []; pvb_loc = loc }, [ re_binding ]
+ 
+ let transform_cases ~loc cases =
+   let target = `Match in

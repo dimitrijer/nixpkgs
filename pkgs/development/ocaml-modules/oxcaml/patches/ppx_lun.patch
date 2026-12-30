@@ -1,0 +1,59 @@
+--- a/ppx/ppx_lun.ml
++++ b/ppx/ppx_lun.ml
+@@ -59,6 +59,8 @@ let lense_impl ~name ~uniq (ld : label_declaration) =
+       ; pvb_attributes = []
+       ; pvb_loc = loc
+       ; pvb_constraint = None
++      ; pvb_is_poly = false
++      ; pvb_modes = []
+       }
+     ]
+ 
+@@ -180,6 +182,8 @@ let prism_impl ~name ~uniq (ctor : constructor_declaration) =
+       ; pvb_attributes = []
+       ; pvb_loc = loc
+       ; pvb_constraint = None
++      ; pvb_is_poly = false
++      ; pvb_modes = []
+       }
+     ]
+ 
+@@ -201,6 +205,8 @@ let lense_intf ~name (ld : label_declaration) =
+     ; pval_attributes = []
+     ; pval_loc = loc
+     ; pval_prim = []
++    ; pval_poly = false
++    ; pval_modalities = []
+     }
+ 
+ let prism_intf ~name (ctor : constructor_declaration) =
+@@ -223,8 +229,11 @@ let prism_intf ~name (ctor : constructor_declaration) =
+         ; pval_attributes = []
+         ; pval_loc = loc
+         ; pval_prim = []
++        ; pval_poly = false
++        ; pval_modalities = []
+         }
+   | Pcstr_tuple ts ->
++      let ts = List.map ~f:(fun { pca_type; _ } -> pca_type) ts in
+       psig_value ~loc
+         {
+           pval_name = { loc; txt = str "%s_%s" name ctor_name }
+@@ -240,6 +249,8 @@ let prism_intf ~name (ctor : constructor_declaration) =
+         ; pval_attributes = []
+         ; pval_loc = loc
+         ; pval_prim = []
++        ; pval_poly = false
++        ; pval_modalities = []
+         }
+   | Pcstr_record fields ->
+       let ts = List.map ~f:(fun { pld_type; _ } -> pld_type) fields in
+@@ -258,6 +269,8 @@ let prism_intf ~name (ctor : constructor_declaration) =
+         ; pval_attributes = []
+         ; pval_loc = loc
+         ; pval_prim = []
++        ; pval_poly = false
++        ; pval_modalities = []
+         }
+ 
+ let generate_impl ~ctxt (_rec_flag, type_declarations) =

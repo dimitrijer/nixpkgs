@@ -1,0 +1,202 @@
+--- a/ppx/reason_react_ppx.ml
++++ b/ppx/reason_react_ppx.ml
+@@ -132,7 +132,7 @@ let transformChildrenIfListUpper ~ctxt ~loc ~mapper theList =
+      pexp_desc =
+        Pexp_construct
+          ( { txt = Lident "::"; _ },
+-           Some { pexp_desc = Pexp_tuple [ v; acc ]; _ } );
++           Some { pexp_desc = Pexp_tuple [ (None, v); (None, acc) ]; _ } );
+      _;
+     } ->
+         transformChildren_ acc (mapper#expression ctxt v :: accum)
+@@ -151,7 +151,7 @@ let transformChildrenIfList ~ctxt ~loc ~mapper theList =
+      pexp_desc =
+        Pexp_construct
+          ( { txt = Lident "::"; _ },
+-           Some { pexp_desc = Pexp_tuple [ v; acc ]; _ } );
++           Some { pexp_desc = Pexp_tuple [ (None, v); (None, acc) ]; _ } );
+      _;
+     } ->
+         transformChildren_ acc (mapper#expression ctxt v :: accum)
+@@ -387,6 +387,8 @@ let makePropsValue fnName ~types_come_from_signature loc
+            }
+            propsType);
+     pval_prim = [ "" ];
++    pval_poly = false;
++    pval_modalities = [];
+     pval_attributes =
+       [
+         {
+@@ -472,13 +474,13 @@ let jsxExprAndChildren ~component_type ~loc ~ctxt mapper ~keyProps children =
+       ( Builder.pexp_ident ~loc { loc; txt = Ldot (ident, "jsx") },
+         None,
+         Some children )
+-  | ( Some (ListLiteral ({ pexp_desc = Pexp_array list; _ } as children)),
++  | ( Some (ListLiteral ({ pexp_desc = Pexp_array (_, list); _ } as children)),
+       (label, key) :: _ )
+     when list = [] ->
+       ( Builder.pexp_ident ~loc { loc; txt = Ldot (ident, "jsxKeyed") },
+         Some (label, key),
+         Some (Binding.React.array ~loc children) )
+-  | Some (ListLiteral { pexp_desc = Pexp_array list; _ }), [] when list = [] ->
++  | Some (ListLiteral { pexp_desc = Pexp_array (_, list); _ }), [] when list = [] ->
+       ( Builder.pexp_ident ~loc { loc; txt = Ldot (ident, "jsx") },
+         None,
+         children )
+@@ -582,6 +584,8 @@ let jsxMapper =
+               pvb_attributes = [];
+               pvb_loc = loc;
+               pvb_constraint = None (* TODO(anmonteiro): check constraint *);
++              pvb_is_poly = false;
++              pvb_modes = [];
+             };
+           ]
+           (Builder.pexp_apply ~loc:parentExpLoc ~attrs jsxExpr
+@@ -636,6 +640,8 @@ let jsxMapper =
+               pvb_attributes = [];
+               pvb_loc = loc;
+               pvb_constraint = None (* TODO(anmonteiro): check constraint *);
++              pvb_is_poly = false;
++              pvb_modes = [];
+             };
+           ]
+           (Builder.pexp_apply ~loc ~attrs jsxExpr
+@@ -674,7 +680,7 @@ let jsxMapper =
+               in
+               let type_ =
+                 match arg with
+-                | { ppat_desc = Ppat_constraint (_, type_); _ } -> Some type_
++                | { ppat_desc = Ppat_constraint (_, type_, _); _ } -> type_
+                 | _ -> None
+               in
+               let acc =
+@@ -698,7 +704,8 @@ let jsxMapper =
+               {
+                 ppat_desc =
+                   ( Ppat_var { txt; _ }
+-                  | Ppat_constraint ({ ppat_desc = Ppat_var { txt; _ }; _ }, _)
++                  | Ppat_constraint
++                      ({ ppat_desc = Ppat_var { txt; _ }; _ }, _, _)
+                     );
+                 _;
+               } ) -> (
+@@ -761,7 +768,7 @@ let jsxMapper =
+                 ( { loc; txt = optionIdent },
+                   [
+                     {
+-                      ptyp_desc = Ptyp_var (safeTypeFromValue name);
++                      ptyp_desc = Ptyp_var (safeTypeFromValue name, None);
+                       ptyp_loc = loc;
+                       ptyp_loc_stack = [];
+                       ptyp_attributes = [];
+@@ -776,7 +783,7 @@ let jsxMapper =
+         ( label,
+           [],
+           {
+-            ptyp_desc = Ptyp_var (safeTypeFromValue name);
++            ptyp_desc = Ptyp_var (safeTypeFromValue name, None);
+             ptyp_loc = loc;
+             ptyp_loc_stack = [];
+             ptyp_attributes = [];
+@@ -816,11 +823,13 @@ let jsxMapper =
+               | Ptyp_arrow
+                   ( ((Labelled _ | Optional _) as name),
+                     type_,
+-                    ({ ptyp_desc = Ptyp_arrow _; _ } as rest) ) ->
++                    ({ ptyp_desc = Ptyp_arrow _; _ } as rest),
++                    _,
++                    _ ) ->
+                   getPropTypes ((name, ptyp_loc, type_) :: types) rest
+-              | Ptyp_arrow (Nolabel, _type, rest) -> getPropTypes types rest
++              | Ptyp_arrow (Nolabel, _type, rest, _, _) -> getPropTypes types rest
+               | Ptyp_arrow
+-                  (((Labelled _ | Optional _) as name), type_, returnValue) ->
++                  (((Labelled _ | Optional _) as name), type_, returnValue, _, _) ->
+                   (returnValue, (name, returnValue.ptyp_loc, type_) :: types)
+               | _ -> (fullType, types)
+             in
+@@ -882,7 +891,7 @@ let jsxMapper =
+                 | { pexp_desc = Pexp_function _; _ } -> expression
+                 (* let make = {let foo = bar in (~prop) => ...} *)
+                 | {
+-                 pexp_desc = Pexp_let (_recursive, _vbs, returnExpression);
++                 pexp_desc = Pexp_let (_mutable, _recursive, _vbs, returnExpression);
+                  _;
+                 } ->
+                     (* here's where we spelunk! *)
+@@ -1009,7 +1018,7 @@ let jsxMapper =
+                         } )
+                 (* let make = {let foo = bar in (~prop) => ...} *)
+                 | {
+-                 pexp_desc = Pexp_let (recursive, vbs, internalExpression);
++                 pexp_desc = Pexp_let (mutable_, recursive, vbs, internalExpression);
+                  _;
+                 } ->
+                     (* here's where we spelunk! *)
+@@ -1020,7 +1029,7 @@ let jsxMapper =
+                       hasUnit,
+                       {
+                         expression with
+-                        pexp_desc = Pexp_let (recursive, vbs, exp);
++                        pexp_desc = Pexp_let (mutable_, recursive, vbs, exp);
+                       } )
+                 (* let make = React.forwardRef((~prop) => ...) *)
+                 | {
+@@ -1172,7 +1181,8 @@ let jsxMapper =
+                   ppat_desc =
+                     Ppat_constraint
+                       ( makePropsName ~loc:gloc props.propsName,
+-                        makePropsType ~loc:gloc namedTypeList );
++                        Some (makePropsType ~loc:gloc namedTypeList),
++                        [] );
+                   ppat_loc = gloc;
+                   ppat_loc_stack = [];
+                   ppat_attributes = [];
+@@ -1277,11 +1287,13 @@ let jsxMapper =
+               | Ptyp_arrow
+                   ( ((Labelled _ | Optional _) as name),
+                     type_,
+-                    ({ ptyp_desc = Ptyp_arrow _; _ } as rest) ) ->
++                    ({ ptyp_desc = Ptyp_arrow _; _ } as rest),
++                    _,
++                    _ ) ->
+                   getPropTypes ((name, ptyp_loc, type_) :: types) rest
+-              | Ptyp_arrow (Nolabel, _type, rest) -> getPropTypes types rest
++              | Ptyp_arrow (Nolabel, _type, rest, _, _) -> getPropTypes types rest
+               | Ptyp_arrow
+-                  (((Labelled _ | Optional _) as name), type_, returnValue) ->
++                  (((Labelled _ | Optional _) as name), type_, returnValue, _, _) ->
+                   (returnValue, (name, returnValue.ptyp_loc, type_) :: types)
+               | _ -> (fullType, types)
+             in
+@@ -1374,7 +1386,11 @@ let jsxMapper =
+       [Expansion_context.Base.t] Ppxlib.Ast_traverse.map_with_context as super
+ 
+     method! signature ctxt sig_ =
+-      super#signature ctxt (reactComponentSignatureTransform self sig_)
++      super#signature ctxt
++        {
++          sig_ with
++          psg_items = reactComponentSignatureTransform self sig_.psg_items;
++        }
+     [@@raises Invalid_argument]
+ 
+     method! structure ctxt stru =
+@@ -1430,11 +1446,12 @@ let jsxMapper =
+                       Pexp_tuple
+                         [
+                           _;
+-                          {
+-                            pexp_desc =
+-                              Pexp_construct ({ txt = Lident "[]"; _ }, None);
+-                            _;
+-                          };
++                          ( _,
++                            {
++                              pexp_desc =
++                                Pexp_construct ({ txt = Lident "[]"; _ }, None);
++                              _;
++                            } );
+                         ];
+                     _;
+                   } ->

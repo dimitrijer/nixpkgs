@@ -1,0 +1,11 @@
+--- a/cohttp-lwt/src/body.ml
++++ b/cohttp-lwt/src/body.ml
+@@ -48,7 +48,7 @@ let to_string (body : t) =
+   | #Body.t as body -> return (Body.to_string body)
+   | `Stream s ->
+       let b = Buffer.create 1024 in
+-      Lwt_stream.iter (Buffer.add_string b) s >>= fun () ->
++      Lwt_stream.iter (fun x -> Buffer.add_string b x) s >>= fun () ->
+       return (Buffer.contents b)
+ 
+ let to_string_list (body : t) =

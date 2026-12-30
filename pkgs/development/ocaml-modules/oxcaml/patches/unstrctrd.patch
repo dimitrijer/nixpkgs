@@ -1,0 +1,22 @@
+--- a/lib/unstrctrd.ml
++++ b/lib/unstrctrd.ml
+@@ -25,7 +25,7 @@ let of_string str =
+   let module B = struct
+     type t = bytes
+ 
+-    let blit_to_bytes = Bytes.blit
++    let blit_to_bytes a b c d e = Bytes.blit a b c d e
+     let buf = Bytes.create 4096
+   end in
+   let module M = struct
+--- a/lib/unstrctrd_parser.ml
++++ b/lib/unstrctrd_parser.ml
+@@ -32,7 +32,7 @@ let unstrctrd buf =
+   let read continue buffer = read lexbuf continue buffer in
+   let module Buffer = struct
+     type t = bytes
+-    let blit_to_bytes = Bytes.blit
++    let blit_to_bytes a b c d e = Bytes.blit a b c d e
+     let buf = buf
+   end in
+   let module Monad = struct

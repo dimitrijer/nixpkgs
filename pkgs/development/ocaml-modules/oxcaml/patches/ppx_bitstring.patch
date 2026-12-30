@@ -1,0 +1,29 @@
+--- a/ppx/ppx_bitstring.ml
++++ b/ppx/ppx_bitstring.ml
+@@ -199,7 +199,7 @@ let rec process_expr_loc ~loc expr =
+     { expr with pexp_desc = Pexp_ident(lident); pexp_loc = loc }
+   | { pexp_desc = Pexp_tuple(ops); _ } ->
+     let fld = List.fold_left
+-        (fun acc exp -> acc @ [ process_expr_loc ~loc exp ])
++        (fun acc (label, exp) -> acc @ [ label, process_expr_loc ~loc exp ])
+         []
+         ops
+     in { expr with pexp_desc = Pexp_tuple(fld); pexp_loc = loc }
+@@ -416,7 +416,7 @@ let parse_quals quals =
+     process_qual Qualifiers.empty expr
+   (* multiple qualifiers *)
+   | { pexp_desc = Pexp_tuple (e); _ } ->
+-    process_quals Qualifiers.empty e
++    process_quals Qualifiers.empty (List.map snd e)
+   (* Unrecognized expression *)
+   | expr ->
+     location_exn ~loc:expr.pexp_loc "Invalid qualifiers list"
+@@ -1205,7 +1205,7 @@ let expression_expander expr =
+   match expr.pexp_desc with
+   | Pexp_constant (Pconst_string (value, _, (_ : string option))) ->
+     gen_constructor_expr ~loc value
+-  | Pexp_let (Nonrecursive, bindings, expr) ->
++  | Pexp_let (Immutable, Nonrecursive, bindings, expr) ->
+     List.fold_right
+       (fun binding expr -> transform_single_let ~loc binding expr)
+       bindings

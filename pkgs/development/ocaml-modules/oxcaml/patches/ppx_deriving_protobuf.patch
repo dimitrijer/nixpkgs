@@ -1,0 +1,119 @@
+--- a/src/ppx_deriving_protobuf.cppo.ml
++++ b/src/ppx_deriving_protobuf.cppo.ml
+@@ -255,7 +255,7 @@ let fields_of_ptype base_path ptype =
+         { field with pbf_enc }
+       | _ -> raise (Error (Pberr_wrong_ty ptyp))
+       end
+-    | { ptyp_desc = (Ptyp_tuple _ | Ptyp_variant _ | Ptyp_var _) as desc;
++    | { ptyp_desc = (Ptyp_tuple _ | Ptyp_variant _ | Ptyp_var (_, _)) as desc;
+         ptyp_attributes = attrs; ptyp_loc; } ->
+       let pbf_key =
+         match pb_key_of_attrs attrs with
+@@ -270,7 +270,7 @@ let fields_of_ptype base_path ptype =
+         | Ptyp_variant _ ->
+           (if bare_of_attrs attrs then Pbe_varint else Pbe_bytes), Pbt_imm ptyp
+         | Ptyp_tuple _   -> Pbe_bytes, Pbt_imm ptyp
+-        | Ptyp_var var   -> Pbe_bytes, Pbt_poly var
++        | Ptyp_var (var, _)   -> Pbe_bytes, Pbt_poly var
+         | _ -> assert false
+       in
+       { pbf_name; pbf_extname; pbf_key; pbf_kind; pbf_path; pbf_type; pbf_enc;
+@@ -326,7 +326,7 @@ let fields_of_ptype base_path ptype =
+       | _ ->
+         raise (Error (Pberr_no_conversion (ptyp_loc, pbf_type, pbf_enc)))
+       end
+-    | { ptyp_desc = Ptyp_alias (ptyp', _) } ->
++    | { ptyp_desc = Ptyp_alias (ptyp', _, _) } ->
+       field_of_ptyp pbf_name pbf_extname pbf_path pbf_key pbf_kind ptyp'
+     | ptyp -> raise (Error (Pberr_wrong_ty ptyp))
+   in
+@@ -367,7 +367,7 @@ let fields_of_ptype base_path ptype =
+   in
+   let fields =
+     match ptype with
+-    | { ptype_kind = Ptype_abstract; ptype_manifest = Some { ptyp_desc = Ptyp_tuple ptyps } } ->
++    | { ptype_kind = Ptype_abstract; ptype_manifest = Some { ptyp_desc = Ptyp_tuple ptyps } } -> let ptyps = List.map snd ptyps in
+       ptyps |> List.mapi (fun i ptyp ->
+         field_of_ptyp (Printf.sprintf "elem_%d" i) (Printf.sprintf "_%d" i)
+                       (base_path @ [string_of_int i]) (Some (i + 1)) Pbk_required ptyp)
+@@ -399,7 +399,7 @@ let fields_of_ptype base_path ptype =
+       )
+       |> List.map (fun (name, pcd_args, pcd_attributes, pcd_loc) ->
+         match pcd_args with
+-        | Pcstr_tuple pcd_args -> (name, pcd_args, pcd_attributes, pcd_loc)
++        | Pcstr_tuple pcd_args -> let pcd_args = List.map (fun a -> a.pca_type) pcd_args in (name, pcd_args, pcd_attributes, pcd_loc)
+         | Pcstr_record pcd_label_args ->
+           (* For now inline record are treated just like tuple (hence the key will be
+              automatically generated starting at 1)
+@@ -543,7 +543,7 @@ let rec derive_reader base_path fields ptype =
+       let reader lid = Exp.ident (mknoloc (Ppx_deriving.mangle_lid (`Suffix "from_protobuf") lid)) in
+       let rec expr_of_core_type ptyp =
+         match ptyp with
+-        | { ptyp_desc = Ptyp_var tvar } -> evar ("poly_" ^ tvar)
++        | { ptyp_desc = Ptyp_var (tvar, _) } -> evar ("poly_" ^ tvar)
+         | { ptyp_desc = Ptyp_constr({ txt = lid }, []) } -> reader lid
+         | { ptyp_desc = Ptyp_constr({ txt = lid }, ptyps) } ->
+           app (reader lid) (List.map expr_of_core_type ptyps)
+@@ -629,7 +629,7 @@ let rec derive_reader base_path fields ptype =
+     | [%type: [%t? _] array] ->
+       let loc = !default_loc in
+       [%expr Array.of_list (List.rev (![%e evar pbf_name]))]
+-    | { ptyp_desc = (Ptyp_constr _ | Ptyp_tuple _ | Ptyp_variant _ | Ptyp_var _); } ->
++    | { ptyp_desc = (Ptyp_constr _ | Ptyp_tuple _ | Ptyp_variant _ | Ptyp_var (_, _)); } ->
+       let field_name = String.concat "." pbf_path in
+       let loc = !default_loc in
+       let default = [%expr raise Protobuf.Decoder.(Failure (Missing_field [%e str field_name]))] in
+@@ -697,7 +697,7 @@ let rec derive_reader base_path fields ptype =
+   in
+   let constructor =
+     match ptype with
+-    | { ptype_kind = Ptype_abstract; ptype_manifest = Some { ptyp_desc = Ptyp_tuple ptyps } } ->
++    | { ptype_kind = Ptype_abstract; ptype_manifest = Some { ptyp_desc = Ptyp_tuple ptyps } } -> let ptyps = List.map snd ptyps in
+       Exp.tuple (List.mapi (fun i ptyp ->
+         construct_ptyp (Printf.sprintf "elem_%d" i) ptyp) ptyps)
+     | { ptype_name; ptype_loc;
+@@ -727,7 +727,7 @@ let rec derive_reader base_path fields ptype =
+       )
+       |> List.map (fun (name, pcd_args, pcd_attributes) ->
+         match pcd_args with
+-        | Pcstr_tuple pcd_args -> (name, pcd_args, pcd_attributes)
++        | Pcstr_tuple pcd_args -> let pcd_args = List.map (fun a -> a.pca_type) pcd_args in (name, pcd_args, pcd_attributes)
+         | Pcstr_record pcd_label_args ->
+           let pcd_args = List.map (fun {pld_type; _ } -> pld_type) pcd_label_args in
+           (name, pcd_args, pcd_attributes)
+@@ -843,7 +843,7 @@ let rec derive_writer fields ptype =
+       let writer lid = Exp.ident (mknoloc (Ppx_deriving.mangle_lid (`Suffix "to_protobuf") lid)) in
+       let rec expr_of_core_type ptyp =
+         match ptyp with
+-        | { ptyp_desc = Ptyp_var tvar } -> evar ("poly_" ^ tvar)
++        | { ptyp_desc = Ptyp_var (tvar, _) } -> evar ("poly_" ^ tvar)
+         | { ptyp_desc = Ptyp_constr({ txt = lid }, []) } -> writer lid
+         | { ptyp_desc = Ptyp_constr({ txt = lid }, ptyps) } ->
+           app (writer lid) (List.map expr_of_core_type ptyps)
+@@ -908,7 +908,7 @@ let rec derive_writer fields ptype =
+       [%expr let [%p pvar pbf_name] = Array.to_list [%e evar pbf_name] in [%e k]]
+     | [%type: [%t? _] option]
+     | [%type: [%t? _] list]
+-    | { ptyp_desc = (Ptyp_constr _ | Ptyp_tuple _ | Ptyp_variant _ | Ptyp_var _); } ->
++    | { ptyp_desc = (Ptyp_constr _ | Ptyp_tuple _ | Ptyp_variant _ | Ptyp_var (_, _)); } ->
+       k
+     | _ -> assert false
+   in
+@@ -953,7 +953,7 @@ let rec derive_writer fields ptype =
+   in
+   let mk_deconstructor fields =
+     match ptype with
+-    | { ptype_kind = Ptype_abstract; ptype_manifest = Some { ptyp_desc = Ptyp_tuple ptyps } } ->
++    | { ptype_kind = Ptype_abstract; ptype_manifest = Some { ptyp_desc = Ptyp_tuple ptyps } } -> let ptyps = List.map snd ptyps in
+       let loc = !default_loc in
+       [%expr
+         let [%p Pat.tuple (List.mapi (fun i _ ->
+@@ -999,7 +999,7 @@ let rec derive_writer fields ptype =
+       )
+       |> List.map (fun (name, pcd_args, pcd_attributes) ->
+         match pcd_args with
+-        | Pcstr_tuple pcd_args -> (name, pcd_args, pcd_attributes)
++        | Pcstr_tuple pcd_args -> let pcd_args = List.map (fun a -> a.pca_type) pcd_args in (name, pcd_args, pcd_attributes)
+         | Pcstr_record pcd_label_args ->
+           let pcd_args = List.map (fun {pld_type; _ } -> pld_type) pcd_label_args in
+           (name, pcd_args, pcd_attributes)

@@ -1,0 +1,39 @@
+--- a/apron/ap_config.h
++++ b/apron/ap_config.h
+@@ -21,9 +21,8 @@ extern "C" {
+ 
+ #ifndef HAS_BOOL
+ #define HAS_BOOL
+-typedef char bool;
+-static const bool false = 0;
+-static const bool true  = 1;
++/* OxCaml's headers include it too. */
++#include <stdbool.h>
+ #endif
+ 
+ #ifdef __cplusplus
+--- a/mlapronidl/Makefile
++++ b/mlapronidl/Makefile
+@@ -210,10 +210,10 @@ rebuild:
+ #---------------------------------------
+ 
+ %.cmi: %.mli
+-	$(OCAMLC) $(OCAMLFLAGS) $(OCAMLINC) -c $<
++	$(OCAMLC) $(OCAMLFLAGS) $(OCAMLINC) -for-pack Apron -c $<
+ 
+ %.cmo: %.ml %.cmi
+-	$(OCAMLC) $(OCAMLFLAGS) $(OCAMLINC) -c $<
++	$(OCAMLC) $(OCAMLFLAGS) $(OCAMLINC) -for-pack Apron -c $<
+ 
+ %.cmx: %.ml %.cmi
+ 	$(OCAMLOPT) $(OCAMLOPTFLAGS) $(OCAMLINC) -for-pack Apron -c $<
+--- a/pplite/perlscript_caml.pl
++++ b/pplite/perlscript_caml.pl
+@@ -7,6 +7,7 @@ while (<>) {
+     s/Lincons0.t array/Apron.Lincons0.t array/g;
+     s/ap_tcons0_t/t/g;
+     s/ap_tcons0_array_t/t array/g;
++    s/Tcons0.t array/Apron.Tcons0.t array/g;
+     s/external ap_pplite_/external /g;
+     s/external ap_abstract0_pplite_/external /g;
+     s/external manager_alloc_loose : unit -> 'a t Apron.Manager.t/external manager_alloc_loose : unit -> loose t Apron.Manager.t/g;

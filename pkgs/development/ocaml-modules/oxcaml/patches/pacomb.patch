@@ -1,0 +1,63 @@
+--- a/ppx/ppx_pacomb.ml
++++ b/ppx/ppx_pacomb.ml
+@@ -105,7 +105,7 @@ let rec exp_to_pattern rml e =
+   | {pexp_desc = Pexp_tuple(l)} ->
+      let has_id, pats = List.fold_left (fun (has_id,pats) (_,hi,pat) ->
+                             (hi || has_id, pat::pats)) (false, [])
+-                          (List.map (exp_to_pattern None) l)
++                          (List.map (fun (_, e) -> exp_to_pattern None e) l)
+      in
+      (None, has_id, Pat.tuple ~loc (List.rev pats))
+   | [%expr lazy [%e? e]] ->
+@@ -472,6 +472,7 @@ let flatten_str items =
+   | [x] -> x
+   | _ ->
+      Str.include_ { pincl_mod = Mod.structure items
++                  ; pincl_kind = Structure
+                   ; pincl_loc = Location.none
+                   ; pincl_attributes = [] }
+ 
+@@ -486,7 +487,7 @@ let vb_to_parser rec_ vb =
+       | Ppat_var s           -> (s         , false)
+       | Ppat_alias(_,s)      -> (s         , false)
+       | Ppat_open(_,p)       -> treat_pat p
+-      | Ppat_constraint(p,_) -> treat_pat p
++      | Ppat_constraint(p,_,_) -> treat_pat p
+       | _                    -> (mknoloc "", true )
+     in
+     let (name,do_warn) = treat_pat vb.pvb_pat in
+@@ -494,7 +495,7 @@ let vb_to_parser rec_ vb =
+       let rec fn exp =
+         match exp.pexp_desc with
+         | Pexp_function (ls,
+-                         None, Pfunction_body exp) when rec_ = Recursive ->
++                         { ret_type_constraint = None; _ }, Pfunction_body exp) when rec_ = Recursive ->
+            let (params, exp) = fn exp in
+            (ls @ params, exp)
+ 
+@@ -512,7 +513,7 @@ let vb_to_parser rec_ vb =
+                           params
+     in
+     let types = List.map (function
+-                     | { pparam_desc = Pparam_newtype(a); _ } -> a
++                     | { pparam_desc = Pparam_newtype(a,_); _ } -> a
+                      | _ -> assert false) types
+     in
+     let params = List.map (function
+@@ -698,6 +699,7 @@ let str_to_parser items =
+       (* NOTE: there is no place for attribute in structure_item:
+          add an include for that! *)
+       [Str.include_ { pincl_mod = Mod.structure items
++                   ; pincl_kind = Structure
+                    ; pincl_loc = Location.none
+                    ; pincl_attributes = [w] }]
+        | Exit -> items
+@@ -706,7 +708,7 @@ let str_to_parser items =
+ 
+ let exp_to_parser e =
+   try match e.pexp_desc with
+-  | Pexp_let(rec_,vb,e0) ->
++  | Pexp_let(Immutable,rec_,vb,e0) ->
+      let declarations, orig, definitions = vb_to_parser rec_ vb in
+      let fn ls e0 =
+        List.fold_right

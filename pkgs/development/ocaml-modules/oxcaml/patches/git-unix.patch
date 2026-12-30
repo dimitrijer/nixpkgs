@@ -1,0 +1,11 @@
+--- a/bin/guit/fetch.ml
++++ b/bin/guit/fetch.ml
+@@ -72,7 +72,7 @@ let main quiet (references : (Git.Reference.t * Git.Reference.t) list)
+   let push_stdout, push_stderr =
+     match quiet with
+     | true -> ignore, ignore
+-    | false -> print_string, prerr_string
++    | false -> (fun s -> print_string s), (fun s -> prerr_string s)
+   in
+   let open Lwt.Infix in
+   let happy_eyeballs = Happy_eyeballs_lwt.create () in

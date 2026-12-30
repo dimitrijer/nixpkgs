@@ -1,0 +1,13 @@
+--- a/tests/simplex.ml
++++ b/tests/simplex.ml
+@@ -20,8 +20,8 @@ module Rat = struct
+   let minus = Q.neg
+   let mult = Q.mul
+   let abs = Q.abs
+-  let compare = Q.compare
+-  let equal = Q.equal
++  let compare a b = Q.compare a b
++  let equal a b = Q.equal a b
+   let zero = Q.zero
+   let one = Q.one
+   let m_one = Q.minus_one

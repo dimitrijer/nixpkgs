@@ -1,0 +1,11 @@
+--- a/src/parsing/dune
++++ b/src/parsing/dune
+@@ -3,7 +3,7 @@
+  (public_name lambdapi.parsing)
+  (modules :standard)
+  (preprocess (pps sedlex.ppx))
+- (libraries camlp-streams lambdapi.core menhirLib pratter sedlex sedlex.ppx lambdapi.common)
++ (libraries camlp-streams lambdapi.core menhirLib pratter sedlex lambdapi.common)
+  (flags -w +3))
+ 
+ (ocamllex dkLexer)

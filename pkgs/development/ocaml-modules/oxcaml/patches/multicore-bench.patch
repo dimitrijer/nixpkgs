@@ -1,0 +1,8 @@
+--- a/lib/finally.ml
++++ b/lib/finally.ml
+@@ -9,4 +9,4 @@ let[@inline never] finally release acquire scope =
+       release x;
+       Printexc.raise_with_backtrace exn bt
+ 
+-external ( let@ ) : ('a -> 'b) -> 'a -> 'b = "%apply"
++let[@inline] ( let@ ) f x = f x

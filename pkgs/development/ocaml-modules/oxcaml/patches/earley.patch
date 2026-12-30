@@ -1,0 +1,61 @@
+--- a/boot/pa_ocaml_prelude.ml
++++ b/boot/pa_ocaml_prelude.ml
+@@ -224,13 +224,13 @@ module Initial =
+     let class_expr : class_expr grammar = declare_grammar "class_expr"
+     let value_path : Longident.t grammar = declare_grammar "value_path"
+     let extra_expressions =
+-      ([] : ((alm * expression_prio) -> expression grammar) list)
+-    let extra_prefix_expressions = ([] : expression grammar list)
+-    let extra_types = ([] : (type_prio -> core_type grammar) list)
++      !(ref ([] : ((alm * expression_prio) -> expression grammar) list))
++    let extra_prefix_expressions = !(ref ([] : expression grammar list))
++    let extra_types = !(ref ([] : (type_prio -> core_type grammar) list))
+     let extra_patterns =
+-      ([] : ((bool * pattern_prio) -> pattern grammar) list)
+-    let extra_structure = ([] : structure_item list grammar list)
+-    let extra_signature = ([] : signature_item list grammar list)
++      !(ref ([] : ((bool * pattern_prio) -> pattern grammar) list))
++    let extra_structure = !(ref ([] : structure_item list grammar list))
++    let extra_signature = !(ref ([] : signature_item list grammar list))
+     type record_field = (Longident.t Asttypes.loc * Parsetree.expression)
+     let constr_decl_list : constructor_declaration list grammar =
+       declare_grammar "constr_decl_list"
+@@ -505,6 +505,8 @@ module Initial =
+       [(".mli", (Interface (signature, ocaml_blank)));
+       (".ml", (Implementation (structure, ocaml_blank)))]
+   end
++(* [!(ref _)] above keeps OxCaml from inferring that these are stateless,
++   which the extensions' own values are not. *)
+ module type Extension  = module type of Initial
+ module type FExt  = functor (E : Extension) -> Extension
+ include Initial
+--- a/pa_ocaml/pa_ocaml_prelude.ml
++++ b/pa_ocaml/pa_ocaml_prelude.ml
+@@ -231,12 +231,12 @@ let string_exp (b,lvl) =
+   let class_body : class_structure grammar = declare_grammar "class_body"
+   let class_expr : class_expr grammar = declare_grammar "class_expr"
+   let value_path : Longident.t grammar = declare_grammar "value_path"
+-  let extra_expressions = ([] : (alm * expression_prio -> expression grammar) list)
+-  let extra_prefix_expressions = ([] : (expression grammar) list)
+-  let extra_types = ([] : (type_prio -> core_type grammar) list)
+-  let extra_patterns = ([] : (bool * pattern_prio -> pattern grammar) list)
+-  let extra_structure = ([] : structure_item list grammar list)
+-  let extra_signature = ([] : signature_item list grammar list)
++  let extra_expressions = !(ref ([] : (alm * expression_prio -> expression grammar) list))
++  let extra_prefix_expressions = !(ref ([] : (expression grammar) list))
++  let extra_types = !(ref ([] : (type_prio -> core_type grammar) list))
++  let extra_patterns = !(ref ([] : (bool * pattern_prio -> pattern grammar) list))
++  let extra_structure = !(ref ([] : structure_item list grammar list))
++  let extra_signature = !(ref ([] : signature_item list grammar list))
+ 
+   type record_field = Longident.t Asttypes.loc * Parsetree.expression
+ 
+@@ -442,6 +442,8 @@ let entry_points : (string * entry_point) list =
+    ;  ".ml", Implementation (structure, ocaml_blank) ]
+ end
+ 
++(* [!(ref _)] above keeps OxCaml from inferring that these are stateless,
++   which the extensions' own values are not. *)
+ module type Extension = module type of Initial
+ 
+ module type FExt = functor (E:Extension) -> Extension

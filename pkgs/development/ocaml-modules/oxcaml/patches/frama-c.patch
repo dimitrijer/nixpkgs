@@ -1,0 +1,104 @@
+--- a/src/kernel_services/cmdline_parameters/cmdline.ml
++++ b/src/kernel_services/cmdline_parameters/cmdline.ml
+@@ -1204,7 +1204,7 @@ let list_plugins () =
+       if not (Queue.is_empty loading_failures) then begin
+         Kernel_log.abort
+           "@[The following packages failed to load:@ %a@]"
+-          (Pretty_utils.pp_iter Queue.iter ~sep:",@ " Format.pp_print_string)
++          (Pretty_utils.pp_iter (fun f q -> Queue.iter f q) ~sep:",@ " Format.pp_print_string)
+           loading_failures;
+       end;
+     end ;
+--- a/src/kernel_services/cmdline_parameters/parameter_builder.ml
++++ b/src/kernel_services/cmdline_parameters/parameter_builder.ml
+@@ -1420,7 +1420,7 @@ struct
+       let empty = []
+       let is_empty l = l == []
+       let add (x:E.t) l = x :: l
+-      let mem = List.mem
++      let mem x l = List.mem x l
+       let remove x l = List.filter (fun y -> not (E.equal x y)) l
+       let iter = List.iter
+       let fold f l acc = List.fold_left (fun acc x -> f x acc) acc l
+--- a/src/libraries/arithmetic/rational.ml
++++ b/src/libraries/arithmetic/rational.ml
+@@ -112,7 +112,7 @@ let ( / ) = Q.( / )
+ 
+ let ( =  ) l r = Q.equal l r
+ let ( != ) l r = not (l = r)
+-let ( <= ) = Q.( <= )
+-let ( <  ) = Q.( <  )
+-let ( >= ) = Q.( >= )
+-let ( >  ) = Q.( >  )
++let ( <= ) l r = Q.( l <= r )
++let ( <  ) l r = Q.( l < r )
++let ( >= ) l r = Q.( l >= r )
++let ( >  ) l r = Q.( l > r )
+--- a/src/libraries/datatype/datatype.ml
++++ b/src/libraries/datatype/datatype.ml
+@@ -1483,8 +1483,8 @@ module Rational =
+       let name = "Datatype.Rational"
+       let reprs = [ Q.zero ; Q.one ]
+       let structural_descr = Structural_descr.t_abstract
+-      let equal = Q.equal
+-      let compare = Q.compare
++      let equal x y = Q.equal x y
++      let compare x y = Q.compare x y
+       let copy = identity
+       let rehash = identity
+       let mem_project = never_any_project
+--- a/src/libraries/utils/dotgraph.ml
++++ b/src/libraries/utils/dotgraph.ml
+@@ -377,7 +377,7 @@ let buffer attr =
+   add_attr buffer attr ; buffer
+ 
+ let add_char buffer = Buffer.add_char buffer.label
+-let add_label buffer = Buffer.add_string buffer.label
++let add_label buffer s = Buffer.add_string buffer.label s
+ let bprintf buffer msg =
+   let fmt = Format.formatter_of_buffer buffer.label in
+   Format.kfprintf (fun fmt -> Format.pp_print_flush fmt ()) fmt msg
+--- a/src/libraries/utils/json.mll
++++ b/src/libraries/utils/json.mll
+@@ -200,7 +200,7 @@ let save_buffer ?(pretty=true) buffer v =
+   if pretty then
+     Format.fprintf (Format.formatter_of_buffer buffer) "@[%a@]@." pp v
+   else
+-    (dump (Buffer.add_string buffer) v ; Buffer.add_char buffer '\n' )
++    (dump (fun x -> Buffer.add_string buffer x) v ; Buffer.add_char buffer '\n' )
+ 
+ let save_string ?(pretty=true) v =
+   let buffer = Buffer.create 80 in
+--- a/src/libraries/utils/task.ml
++++ b/src/libraries/utils/task.ml
+@@ -421,7 +421,7 @@ let on_server_stop s cb  = s.stop <- s.stop @ [cb]
+ 
+ let cancel_all server =
+   begin
+-    Array.iter (Queue.iter cancel) server.queue ;
++    Array.iter (fun x -> Queue.iter cancel x) server.queue ;
+     List.iter cancel server.running ;
+   end
+ 
+--- a/src/plugins/eva/src/engine/transfer_specification.ml
++++ b/src/plugins/eva/src/engine/transfer_specification.ml
+@@ -507,7 +507,7 @@ module Make (Engine: Engine_Subset) = struct
+           if status = Alarmset.False
+           then Transfer_logic.process_inactive_behaviors kinstr kf [behavior]
+           else if status = Alarmset.Unknown
+-               && not (List.exists (List.mem behavior) complete_behaviors)
++               && not (List.exists (fun x -> List.mem behavior x) complete_behaviors)
+           then
+             ignore (reduce_by_preconditions kinstr kf [behavior] status states)
+         in
+--- a/src/plugins/eva/src/utils/results.ml
++++ b/src/plugins/eva/src/utils/results.ml
+@@ -133,7 +133,7 @@ struct
+       | `Value table ->
+         let keep (cs, _state) =
+           List.for_all (fun filter -> filter cs) req.filter
+-          && Option.fold ~none:true ~some:(List.mem cs) req.selector
++          && Option.fold ~none:true ~some:(fun x -> List.mem cs x) req.selector
+         in
+         ByCallstack (List.filter keep table)
+ 

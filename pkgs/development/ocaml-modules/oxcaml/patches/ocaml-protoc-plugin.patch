@@ -1,0 +1,11 @@
+--- a/src/plugin/types.ml
++++ b/src/plugin/types.ml
+@@ -76,7 +76,7 @@ let make_default: type a. a spec -> string -> a = function
+ 
+   | Bool -> bool_of_string
+   | String -> fun x -> x
+-  | Bytes -> Bytes.of_string
++  | Bytes -> fun s -> Bytes.of_string s
+   | Enum _ -> fun x -> failwith (sprintf "Defaults for enums cannot be handled here: %s" x) (* Scope.get_scoped_name ~postfix:x scope type_name*)
+   | Message _ -> failwith "Messages do not have defaults"
+ 

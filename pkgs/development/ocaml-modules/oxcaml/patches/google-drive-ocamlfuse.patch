@@ -1,0 +1,20 @@
+--- a/src/drive.ml
++++ b/src/drive.ml
+@@ -1038,7 +1038,7 @@ module DriveMetadataMutationPorts = struct
+       do_remote_update =
+     update_remote_resource path ?update_file_in_cache do_remote_update
+ 
+-  let update_file_times = Unix.utimes
++  let update_file_times path atime mtime = Unix.utimes path atime mtime
+ end
+ 
+ module MetadataMutationOps =
+@@ -1109,7 +1109,7 @@ module DriveFileMutationPorts = struct
+         Unix.LargeFile.lseek file_descr offset Unix.SEEK_SET |> ignore;
+         Fuse.Unix_util.write file_descr buf)
+ 
+-  let truncate_local_file = Unix.LargeFile.truncate
++  let truncate_local_file path size = Unix.LargeFile.truncate path size
+   let file_exists = Sys.file_exists
+   let update_cached_resource = update_cached_resource
+   let update_cached_resource_state = update_cached_resource_state

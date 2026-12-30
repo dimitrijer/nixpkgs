@@ -1,0 +1,48 @@
+--- a/src/netstring/netstring_tstring.ml
++++ b/src/netstring/netstring_tstring.ml
+@@ -98,7 +98,7 @@ let string_ops =
+                   );
+     copy = STRING_COPY;   (* ... for the time being ... *)
+     string = (fun s -> s);
+-    bytes = Bytes.of_string;
++    bytes = (fun s -> Bytes.of_string s);
+     sub = String.sub;
+     substring = String.sub;
+     subbytes = (fun s p l ->
+@@ -107,11 +107,11 @@ let string_ops =
+                   b
+                );
+     subpoly = str_subpoly;
+-    blit_to_bytes = Bytes.blit_string;
++    blit_to_bytes = (fun s p b q l -> Bytes.blit_string s p b q l);
+     blit_to_memory = Netsys_mem.blit_string_to_memory;
+-    index_from = String.index_from;
++    index_from = (fun s p c -> String.index_from s p c);
+     index_from3 = str_index_from3;
+-    rindex_from = String.rindex_from;
++    rindex_from = (fun s p c -> String.rindex_from s p c);
+     rindex_from3 = str_rindex_from3;
+   }
+ 
+@@ -145,17 +145,17 @@ let bytes_ops =
+                      (c0 lsl 16) lor (c1 lsl 8) lor c2
+                   );
+     copy = Bytes.copy;
+-    string = Bytes.to_string;
++    string = (fun s -> Bytes.to_string s);
+     bytes = (fun s -> s);
+     sub = Bytes.sub;
+     substring = Bytes.sub_string;
+     subbytes = Bytes.sub;
+     subpoly = bytes_subpoly;
+-    blit_to_bytes = Bytes.blit;
++    blit_to_bytes = (fun s p b q l -> Bytes.blit s p b q l);
+     blit_to_memory = Netsys_mem.blit_bytes_to_memory;
+-    index_from = Bytes.index_from;
++    index_from = (fun s p c -> Bytes.index_from s p c);
+     index_from3 = bytes_index_from3;
+-    rindex_from = Bytes.rindex_from;
++    rindex_from = (fun s p c -> Bytes.rindex_from s p c);
+     rindex_from3 = bytes_rindex_from3;
+   }
+ 

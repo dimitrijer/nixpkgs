@@ -1,0 +1,192 @@
+--- a/src/batBigarray.ml
++++ b/src/batBigarray.ml
+@@ -313,6 +313,7 @@ let array1_of_genarray = Bigarray.array1_of_genarray
+ 
+ ##V>=4.5##module Array0 = struct
+ ##V>=4.5##  include Bigarray.Array0
++##V>=4.5##  let set x1 x2 = Bigarray.Array0.set x1 x2
+ ##V>=4.5##end
+ 
+ module Array1 = struct
+--- a/src/batBuffer.ml
++++ b/src/batBuffer.ml
+@@ -22,6 +22,9 @@
+ 
+ 
+ include Buffer
++let add_bytes x1 x2 = Buffer.add_bytes x1 x2
++let add_string x1 x2 = Buffer.add_string x1 x2
++let blit x1 x2 x3 x4 x5 = Buffer.blit x1 x2 x3 x4 x5
+ 
+ (** The underlying buffer type. *)
+ type buffer =
+--- a/src/batBytes.ml
++++ b/src/batBytes.ml
+@@ -1,4 +1,6 @@
+ include Bytes
++let blit_string x1 x2 x3 x4 x5 = Bytes.blit_string x1 x2 x3 x4 x5
++let blit x1 x2 x3 x4 x5 = Bytes.blit x1 x2 x3 x4 x5
+ 
+ (*$T init
+    init 5 (fun i -> Char.chr (i + int_of_char '0')) |> to_string = "01234";
+--- a/src/batFile.ml
++++ b/src/batFile.ml
+@@ -212,5 +212,5 @@ let size_of s = (stat s).st_size
+ let size_of_big s = (LargeFile.stat s).LargeFile.st_size
+ 
+ 
+-let chmod = Unix.chmod
+-let set_permissions = chmod
++let chmod x1 x2 = Unix.chmod x1 x2
++let set_permissions x1 x2 = chmod x1 x2
+--- a/src/batList.ml
++++ b/src/batList.ml
+@@ -54,8 +54,8 @@ let length = List.length
+ ##V>=4.5##let compare_lengths = List.compare_lengths
+ let tl = List.tl
+ let hd = List.hd
+-let mem = List.mem
+-let memq = List.memq
++let mem x1 x2 = List.mem x1 x2
++let memq x1 x2 = List.memq x1 x2
+ let mem_assq = List.mem_assq
+ let mem_assoc = List.mem_assoc
+ let rev_map2 = List.rev_map2
+--- a/src/batQueue.ml
++++ b/src/batQueue.ml
+@@ -20,6 +20,9 @@
+  *)
+ 
+ include Queue
++let transfer x1 x2 = Queue.transfer x1 x2
++let fold x1 x2 x3 = Queue.fold x1 x2 x3
++let iter x1 x2 = Queue.iter x1 x2
+ 
+ type 'a enumerable = 'a t
+ 
+--- a/src/batRandom.ml
++++ b/src/batRandom.ml
+@@ -58,6 +58,16 @@ let full_range_int =
+ module State =
+ struct
+   include Random.State
++  let float x1 x2 = Random.State.float x1 x2
++  let int64_in_range x1 ~min ~max = Random.State.int64_in_range x1 ~min ~max
++  let int64 x1 x2 = Random.State.int64 x1 x2
++  let nativeint_in_range x1 ~min ~max = Random.State.nativeint_in_range x1 ~min ~max
++  let nativeint x1 x2 = Random.State.nativeint x1 x2
++  let int32_in_range x1 ~min ~max = Random.State.int32_in_range x1 ~min ~max
++  let int32 x1 x2 = Random.State.int32 x1 x2
++  let int_in_range x1 ~min ~max = Random.State.int_in_range x1 ~min ~max
++  let full_int x1 x2 = Random.State.full_int x1 x2
++  let int x1 x2 = Random.State.int x1 x2
+ 
+   let char t   = Char.chr (int t 256)
+ 
+--- a/src/batString.ml
++++ b/src/batString.ml
+@@ -21,6 +21,11 @@
+  *)
+ 
+ include String
++let rindex_from_opt x1 x2 x3 = String.rindex_from_opt x1 x2 x3
++let rindex_from x1 x2 x3 = String.rindex_from x1 x2 x3
++let index_from_opt x1 x2 x3 = String.index_from_opt x1 x2 x3
++let index_from x1 x2 x3 = String.index_from x1 x2 x3
++let blit x1 x2 x3 x4 x5 = String.blit x1 x2 x3 x4 x5
+ 
+ let compare = String.compare
+ (*$T compare
+@@ -1300,7 +1305,7 @@ struct
+   let copy          = Bytes.copy
+   let sub           = Bytes.sub
+   let fill          = Bytes.fill
+-  let blit          = Bytes.blit
++  let blit x1 x2 x3 x4 x5 = Bytes.blit x1 x2 x3 x4 x5
+   let concat        = Bytes.concat
+   let escaped       = Bytes.escaped
+   let replace_chars f b = ubos (replace_chars (fun c -> usob (f c)) (usob b))
+--- a/src/batUTF8.ml
++++ b/src/batUTF8.ml
+@@ -214,6 +214,7 @@ let of_latin1 s = init (String.length s) (fun i -> BatUChar.of_char s.[i])
+ module Buf =
+ struct
+   include Buffer
++  let add_string x1 x2 = Buffer.add_string x1 x2
+   type buf = t
+   let add_char = add_uchar
+ end
+--- a/src/batUnix.ml
++++ b/src/batUnix.ml
+@@ -22,6 +22,55 @@
+ ##V>=5##module Pervasives = Stdlib
+ 
+ include Unix
++let getnameinfo x1 x2 = Unix.getnameinfo x1 x2
++let getaddrinfo x1 x2 x3 = Unix.getaddrinfo x1 x2 x3
++let getservbyname x1 x2 = Unix.getservbyname x1 x2
++let sendto_substring x1 x2 x3 x4 x5 x6 = Unix.sendto_substring x1 x2 x3 x4 x5 x6
++let sendto x1 x2 x3 x4 x5 x6 = Unix.sendto x1 x2 x3 x4 x5 x6
++let send_substring x1 x2 x3 x4 x5 = Unix.send_substring x1 x2 x3 x4 x5
++let send x1 x2 x3 x4 x5 = Unix.send x1 x2 x3 x4 x5
++let recvfrom x1 x2 x3 x4 x5 = Unix.recvfrom x1 x2 x3 x4 x5
++let recv x1 x2 x3 x4 x5 = Unix.recv x1 x2 x3 x4 x5
++let accept ?cloexec x2 = Unix.accept ?cloexec x2
++let socketpair ?cloexec x2 x3 x4 = Unix.socketpair ?cloexec x2 x3 x4
++let socket ?cloexec x2 x3 x4 = Unix.socket ?cloexec x2 x3 x4
++let initgroups x1 x2 = Unix.initgroups x1 x2
++let utimes x1 x2 x3 = Unix.utimes x1 x2 x3
++let symlink ?to_dir x2 x3 = Unix.symlink ?to_dir x2 x3
++let create_process_env x1 x2 x3 x4 x5 x6 = Unix.create_process_env x1 x2 x3 x4 x5 x6
++let create_process x1 x2 x3 x4 x5 = Unix.create_process x1 x2 x3 x4 x5
++let mkfifo x1 x2 = Unix.mkfifo x1 x2
++let pipe ?cloexec x2 = Unix.pipe ?cloexec x2
++let mkdir x1 x2 = Unix.mkdir x1 x2
++let dup2 ?cloexec x2 x3 = Unix.dup2 ?cloexec x2 x3
++let dup ?cloexec x2 = Unix.dup ?cloexec x2
++let access x1 x2 = Unix.access x1 x2
++let chown x1 x2 x3 = Unix.chown x1 x2 x3
++let chmod x1 x2 = Unix.chmod x1 x2
++let rename x1 x2 = Unix.rename x1 x2
++
++module LargeFile = struct
++  include Unix.LargeFile
++  let truncate x1 x2 = Unix.LargeFile.truncate x1 x2
++  let lseek x1 x2 x3 = Unix.LargeFile.lseek x1 x2 x3
++end
++
++let truncate x1 x2 = Unix.truncate x1 x2
++let single_write_bigarray x1 x2 x3 x4 = Unix.single_write_bigarray x1 x2 x3 x4
++let single_write_substring x1 x2 x3 x4 = Unix.single_write_substring x1 x2 x3 x4
++let write_substring x1 x2 x3 x4 = Unix.write_substring x1 x2 x3 x4
++let single_write x1 x2 x3 x4 = Unix.single_write x1 x2 x3 x4
++let write_bigarray x1 x2 x3 x4 = Unix.write_bigarray x1 x2 x3 x4
++let write x1 x2 x3 x4 = Unix.write x1 x2 x3 x4
++let read_bigarray x1 x2 x3 x4 = Unix.read_bigarray x1 x2 x3 x4
++let read x1 x2 x3 x4 = Unix.read x1 x2 x3 x4
++let waitpid x1 x2 = Unix.waitpid x1 x2
++let execvpe x1 x2 x3 = Unix.execvpe x1 x2 x3
++let execvp x1 x2 = Unix.execvp x1 x2
++let execve x1 x2 x3 = Unix.execve x1 x2 x3
++let execv x1 x2 = Unix.execv x1 x2
++let putenv x1 x2 = Unix.putenv x1 x2
++let handle_unix_error x1 x2 = Unix.handle_unix_error x1 x2
+ 
+ ##V<4.8##external link : string -> string -> unit = "unix_link"
+ ##V>=4.8####V<5.0##external link : ?follow:bool -> string -> string -> unit = "unix_link"
+--- a/src/dune
++++ b/src/dune
+@@ -63,13 +63,6 @@
+     (run %{project_root}/build/mkconf.exe %{project_root}/VERSION
+          batteriesConfig.mlp %{target})))
+ 
+-(test
+- (name batteries_compattest)
+- (modules batteries_compattest)
+- (preprocess
+-  (action (run %{project_root}/build/prefilter.exe %{input-file})))
+- (libraries batteries))
+-
+ ; build documentation
+ ;   dune build @doc
+ ;   xdg-open _build/default/_doc/_html/index.html

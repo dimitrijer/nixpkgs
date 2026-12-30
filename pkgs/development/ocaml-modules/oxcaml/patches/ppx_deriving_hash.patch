@@ -1,0 +1,25 @@
+--- a/src/ppx_deriving_hash.ml
++++ b/src/ppx_deriving_hash.ml
+@@ -69,11 +69,11 @@ let rec expr ~loc ~quoter ct =
+           )
+       in
+       pexp_apply ~loc ident apply_args
+-    | {ptyp_desc = Ptyp_tuple comps; _} ->
++    | {ptyp_desc = Ptyp_tuple comps; _} -> let comps = List.map snd comps in
+       expr_tuple ~loc ~quoter comps
+     | {ptyp_desc = Ptyp_variant (rows, Closed, None); _} ->
+       expr_poly_variant ~loc ~quoter rows
+-    | {ptyp_desc = Ptyp_var name; _} ->
++    | {ptyp_desc = Ptyp_var (name, _); _} ->
+       evar ~loc ("poly_" ^ name)
+     | _ ->
+       Location.raise_errorf ~loc "other"
+@@ -112,7 +112,7 @@ and expr_variant ~loc ~quoter constrs =
+         case ~lhs:(ppat_construct ~loc {loc; txt = Lident label} None)
+           ~guard:None
+           ~rhs:variant_const
+-      | None, Pcstr_tuple cts ->
++      | None, Pcstr_tuple cts -> let cts = List.map (fun a -> a.pca_type) cts in
+         let label_field ~loc prefix i =
+           let name = prefix ^ string_of_int i in
+           pexp_ident ~loc {loc; txt = Lident name}

@@ -1,0 +1,11 @@
+--- a/src/command/lrgrep_top.ml
++++ b/src/command/lrgrep_top.ml
+@@ -88,7 +88,7 @@ Examples:
+   let badf fmt =
+     Printf.ksprintf (fun msg -> raise (Arg.Bad msg)) fmt
+ 
+-  let usage_error_fun : (string -> unit) ref = ref failwith
++  let usage_error_fun : (string -> unit) ref = ref (fun s -> failwith s)
+ 
+   let usage_error fmt =
+     Printf.ksprintf !usage_error_fun fmt

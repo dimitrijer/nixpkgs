@@ -1,0 +1,31 @@
+--- a/src/repr/type_binary.ml
++++ b/src/repr/type_binary.ml
+@@ -353,7 +353,7 @@ let to_bin (size_of : _ Size.Sizer.t) encode_bin =
+         | Unknown -> 1024
+       in
+       let buf = Buffer.create len in
+-      seq (Buffer.add_string buf);
++      seq (fun s -> Buffer.add_string buf s);
+       Buffer.contents buf)
+ 
+ let to_bin_string =
+@@ -365,7 +365,7 @@ let to_bin_string =
+         let mapped = unstage (aux m.x) in
+         stage (fun x -> mapped (m.g x))
+     | Prim (String _) -> stage (fun x -> x)
+-    | Prim (Bytes _) -> stage Bytes.to_string
++    | Prim (Bytes _) -> stage (fun b -> Bytes.to_string b)
+     | Custom c -> to_bin c.unboxed_size_of (stage c.unboxed_encode_bin)
+     | _ -> to_bin (Type_size.unboxed t) (Encode.unboxed t)
+   in
+--- a/src/repr/type_random.ml
++++ b/src/repr/type_random.ml
+@@ -84,7 +84,7 @@ and char : char random = stage (fun s -> Char.unsafe_chr (R.int s 256))
+ 
+ and prim : type a. a prim -> a random = function
+   | Unit -> return ()
+-  | Bool -> stage R.bool
++  | Bool -> stage (fun s -> R.bool s)
+   | Char -> char
+   | Int -> stage int
+   | Int32 -> stage int32

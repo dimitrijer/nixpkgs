@@ -1,0 +1,23 @@
+--- a/lib/miou.ml
++++ b/lib/miou.ml
+@@ -891,8 +891,9 @@ module Domain = struct
+       | Domain_cancel _ | Domain_clean _ | Domain_signal _ | Domain_transfer _
+         ->
+           ()
+-      | (Domain_create _ | Domain_task _) as elt ->
+-          let (Pack prm) = promise_of_domain_elt elt in
++      | Domain_create (prm, _) as elt ->
++          if Promise_uid.equal prm.uid uid then elts := elt :: !elts
++      | Domain_task (prm, _) as elt ->
+           if Promise_uid.equal prm.uid uid then elts := elt :: !elts
+     in
+     Run_queue.iter fn domain.tasks;
+@@ -1955,7 +1956,7 @@ let sys_signal signal = function
+         Logs.debug (fun m ->
+             m "[%d] got a signal %d" (Stdlib.Domain.self () :> int) signal);
+         Queue.enqueue signals (Signal_retrieved (signal, fn));
+-        if (Stdlib.Domain.self () :> int) <> 0 then Atomic.get dom0_interrupt ()
++        if (Stdlib.Domain.self () :> int) <> 0 then (Atomic.get dom0_interrupt) ()
+       in
+       Sys.signal signal (Signal_handle fn)
+ 

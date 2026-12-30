@@ -102,6 +102,19 @@ let
       '';
     });
 
+  # Our own patches, for packages opam-repository has none for.
+  patched =
+    name:
+    prev.${name}.overrideAttrs (old: {
+      patches = lib.toList (old.patches or [ ]) ++ [ (./patches + "/${name}.patch") ];
+    });
+
+  irminPatched =
+    pkg:
+    pkg.overrideAttrs (old: {
+      patches = lib.toList (old.patches or [ ]) ++ [ ./patches/irmin.patch ];
+    });
+
   # ppx_inline_test and ppx_expect reject let%test_module in favour of
   # module%test.
   allowLetTestModule =
@@ -130,6 +143,22 @@ let
 
   # Tests that spawn domains need an OxCaml built with multidomain.
   multidomainTests = pkg: pkg.overrideAttrs { doCheck = final.ocaml.multidomain or false; };
+
+  # OxCaml's ppxlib does not have special_function' yet, and OxCaml records
+  # packs in bytecode and interfaces too.
+  fixWhy3 =
+    why3:
+    why3.overrideAttrs (old: {
+      postPatch = (old.postPatch or "") + ''
+        substituteInPlace src/util/debug_optim.ml \
+          --replace-fail "special_function'" special_function \
+          --replace-fail '(Ldot (Lident "Debug","dprintf"))' '"Debug.dprintf"'
+        substituteInPlace Makefile.in --replace-fail \
+          '$(LIBCMX): OFLAGS += -for-pack Why3' \
+          '$(LIBCMX): OFLAGS += -for-pack Why3
+        $(LIBCMO) $(LIBCMI): BFLAGS += -for-pack Why3'
+      '';
+    });
 
   merlinSrc = oxcamlSubtree {
     rev = "c4aac9393f6763c9697206a972e112eb89bcc244"; # 5.4.0-ox9
@@ -353,12 +382,16 @@ in
   };
 
   alcotest = multidomainTests prev.alcotest;
+  grenier = multidomainTests (patched "grenier");
   asn1-combinators = multidomainTests prev.asn1-combinators;
   qcheck-lin = multidomainTests prev.qcheck-lin;
   qcheck-stm = multidomainTests prev.qcheck-stm;
   windtrap = multidomainTests prev.windtrap;
+  cascade = multidomainTests (withTransitiveDeps (patched "cascade"));
+  ppx_windtrap = multidomainTests (patched "ppx_windtrap");
   domainslib = multidomainTests prev.domainslib;
   httpcats = multidomainTests prev.httpcats;
+  matrix = multidomainTests (patched "matrix");
   mosaic = multidomainTests prev.mosaic;
   thumper = multidomainTests prev.thumper;
   tls-miou-unix = multidomainTests prev.tls-miou-unix;
@@ -367,10 +400,14 @@ in
   domain-local-await = (withTransitiveDeps prev.domain-local-await).overrideAttrs {
     doCheck = false;
   };
+  domain-local-timeout = multidomainTests (withTransitiveDeps (patched "domain-local-timeout"));
   git = withTransitiveDeps prev.git;
   git-mirage = withTransitiveDeps prev.git-mirage;
   git-paf = withTransitiveDeps prev.git-paf;
+  git-unix = withTransitiveDeps (patched "git-unix");
+  index = withTransitiveDeps (patched "index");
   saturn = multidomainTests (withTransitiveDeps prev.saturn);
+  multicore-bench = withTransitiveDeps (patched "multicore-bench");
   unix-errno = withTransitiveDeps prev.unix-errno;
 
   # Its libraries link these, but nixpkgs only has them as test inputs.
@@ -402,6 +439,7 @@ in
     }
   );
 
+  biotk = allowLetTestModule (patched "biotk");
   drom = allowLetTestModule prev.drom;
   ez_cmdliner = allowLetTestModule prev.ez_cmdliner;
   ez_opam_file = allowLetTestModule prev.ez_opam_file;
@@ -410,12 +448,22 @@ in
   ocplib_stuff = allowLetTestModule prev.ocplib_stuff;
   patricia-tree = allowLetTestModule prev.patricia-tree;
 
+  irmin-chunk = irminPatched prev.irmin-chunk;
+  irmin-git = irminPatched prev.irmin-git;
+  irmin-pack = irminPatched prev.irmin-pack;
+  irmin-test = irminPatched prev.irmin-test;
+
   # Its build runs the program, which spawns a domain.
   kapla = prev.kapla.overrideAttrs (old: {
     meta = old.meta // {
       broken = !(final.ocaml.multidomain or false);
     };
   });
+
+  # Its tests expect the variants of yojson 3.
+  atdgen = (patched "atdgen").overrideAttrs { doCheck = false; };
+
+  containers-data = prev.containers-data.overrideAttrs { inherit (final.containers) patches; };
 
   # The expected output of these is that of the stock toplevel.
   eio = prev.eio.overrideAttrs (old: {
@@ -457,6 +505,14 @@ in
     ];
   };
 
+  # The compiler has a module named Cfg too.
+  config = (patched "config").overrideAttrs {
+    postPatch = ''
+      mv config/cfg.ml config/config_target.ml
+      mv config/cfg.mli config/config_target.mli
+    '';
+  };
+
   # The last commit before upstream's LLVM backend, for its move to OxCaml.
   magic-trace = prev.magic-trace.overrideAttrs (old: {
     version = "1.2.4-unstable-2026-02-04";
@@ -475,6 +531,48 @@ in
       final.ocaml_intrinsics
     ];
   });
+
+  # Its tests check that the stock compiler's optimiser removes allocations.
+  ppx_deriving_hash = (patched "ppx_deriving_hash").overrideAttrs { doCheck = false; };
+
+  # The tests link two libraries that share a module name, which OxCaml rejects.
+  ppx_marshal = (patched "ppx_marshal").overrideAttrs { doCheck = false; };
+
+  frama-c = prev.frama-c.override (old: {
+    frama-c =
+      (old.frama-c.override (o: {
+        why3 = fixWhy3 o.why3;
+      })).overrideAttrs
+        (o: {
+          patches = (o.patches or [ ]) ++ [ ./patches/frama-c.patch ];
+          # make install otherwise rebuilds it in dev mode, where warnings are
+          # errors.
+          installFlags = o.installFlags ++ [ "DUNE_BUILD_OPTS=--release" ];
+        });
+  });
+  frama-c-luncov = prev.frama-c-luncov.override (old: {
+    why3 = fixWhy3 old.why3;
+  });
+  lambdapi =
+    (prev.lambdapi.override (old: {
+      why3 = fixWhy3 old.why3;
+    })).overrideAttrs
+      { patches = [ ./patches/lambdapi.patch ]; };
+
+  # OCamlBrowser uses the stock compiler's Typedtree throughout.
+  labltk = (patched "labltk").overrideAttrs {
+    postPatch = ''
+      substituteInPlace Makefile \
+        --replace-fail 'cd browser; $(MAKE) install' true
+    '';
+    buildFlags = [
+      "library"
+      "opt"
+    ];
+  };
+
+  # The expected output is that of the stock compiler's pretty-printer.
+  landmarks-ppx = (patched "landmarks-ppx").overrideAttrs { doCheck = false; };
 
   # mldoc has angstrom export unsafe_lookahead, but its patch does so inside
   # OxCaml's [%%template:] block, which would need a portable version of it.
@@ -496,6 +594,14 @@ in
       substituteInPlace lib/OCamlR.ml --replace-fail ' [@@noalloc]' ""
     '';
   });
+
+  multipart_form-lwt = prev.multipart_form-lwt.overrideAttrs {
+    inherit (final.multipart_form) patches;
+  };
+  multipart_form-miou = prev.multipart_form-miou.overrideAttrs {
+    inherit (final.multipart_form) patches;
+  };
+  rtop = prev.rtop.overrideAttrs { inherit (final.reason) patches; };
 
   # One of the build steps runs a test that spawns domains.
   z3 = prev.z3.override (old: {
@@ -671,6 +777,7 @@ in
   inherit janeStreet;
 }
 // janeStreet
+// lib.genAttrs (import ./patched.nix) patched
 # These would all be the fork above, whatever version they name.
 //
   lib.genAttrs

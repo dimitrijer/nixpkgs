@@ -1,0 +1,22 @@
+--- a/ogg/ogg.ml
++++ b/ogg/ogg.ml
+@@ -121,7 +121,7 @@ module Sync = struct
+ 
+   let create_from_file f =
+     let fd = Unix.openfile f [Unix.O_RDONLY] 0o400 in
+-    (create (Unix.read fd), fd)
++    (create (fun buf ofs len -> Unix.read fd buf ofs len), fd)
+ 
+   external read : read -> sync -> Page.t = "ocaml_ogg_sync_read"
+ 
+--- a/ogg/ogg_decoder.ml
++++ b/ogg/ogg_decoder.ml
+@@ -305,7 +305,7 @@ let init ?(log = fun _ -> ()) c =
+ 
+ let unix_callbacks fd =
+   {
+-    read = Unix.read fd;
++    read = (fun buf ofs len -> Unix.read fd buf ofs len);
+     tell = Some (fun () -> Unix.lseek fd 0 Unix.SEEK_CUR);
+     seek = Some (fun len -> Unix.lseek fd len Unix.SEEK_SET);
+   }

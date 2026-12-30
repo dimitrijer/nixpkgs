@@ -1,0 +1,12 @@
+--- a/flac/flac.ml
++++ b/flac/flac.ml
+@@ -141,7 +141,8 @@ module Decoder = struct
+         Unix.lseek fd 0 Unix.SEEK_CUR = stats.Unix.st_size
+       in
+       let dec, info, comments =
+-        create ~seek ~tell ~length ~eof ~write ~read ()
++        create ~seek ~tell ~length ~eof ~write
++          ~read:(fun b ofs len -> read b ofs len) ()
+       in
+       { fd; comments; dec; info }
+ 

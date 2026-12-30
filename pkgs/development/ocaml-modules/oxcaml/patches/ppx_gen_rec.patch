@@ -1,0 +1,71 @@
+--- a/src/ppx_gen_rec.ml
++++ b/src/ppx_gen_rec.ml
+@@ -12,9 +12,9 @@ let raise_errorf = Location.raise_errorf
+ let rec module_expr_desc_of_type_desc = function
+   | Pmty_ident ident ->
+       Pmod_ident ident
+-  | Pmty_signature items ->
+-      Pmod_structure (structure_of_signature items)
+-  | Pmty_functor (a, b) ->
++  | Pmty_signature { psg_items; _ } ->
++      Pmod_structure (structure_of_signature psg_items)
++  | Pmty_functor (a, b, _) ->
+       Pmod_functor (a, module_expr_of_type b)
+   | Pmty_with (_module_type, _with_constraints) ->
+       raise_errorf "ppx_gen_rec: Pmty_with not supported yet"
+@@ -24,6 +24,8 @@ let rec module_expr_desc_of_type_desc = function
+       Pmod_extension extension
+   | Pmty_alias _ident ->
+       raise_errorf "ppx_gen_rec: Pmty_alias not supported yet"
++  | _ ->
++      raise_errorf "ppx_gen_rec: module type not supported yet"
+ 
+ and module_expr_of_type { pmty_desc; pmty_loc; pmty_attributes; } =
+   {
+@@ -32,7 +34,7 @@ and module_expr_of_type { pmty_desc; pmty_loc; pmty_attributes; } =
+     pmod_attributes = pmty_attributes;
+   }
+ 
+-and module_binding_of_declaration { pmd_name; pmd_type; pmd_attributes; pmd_loc; } =
++and module_binding_of_declaration { pmd_name; pmd_type; pmd_attributes; pmd_loc; _ } =
+   {
+     pmb_name = pmd_name;
+     pmb_expr = module_expr_of_type pmd_type;
+@@ -66,7 +68,7 @@ and structure_item_desc_of_signature_item_desc = function
+       Pstr_modtype module_type_declaration
+   | Psig_open desc ->
+       Pstr_open (open_declaration_of_open_description desc)
+-  | Psig_include _include_description ->
++  | Psig_include (_include_description, _modalities) ->
+       raise_errorf "ppx_gen_rec: Psig_include not supported yet"
+   | Psig_class _class_descriptions ->
+       raise_errorf "ppx_gen_rec: Psig_class not supported yet"
+@@ -80,6 +82,8 @@ and structure_item_desc_of_signature_item_desc = function
+       raise_errorf "ppx_gen_rec: Psig_typesubst not supported yet"
+   | Psig_modsubst _ ->
+       raise_errorf  "ppx_gen_rec: Psig_modsubst not supported yet"
++  | _ ->
++      raise_errorf  "ppx_gen_rec: signature item not supported yet"
+ 
+ and structure_item_of_signature_item { psig_desc; psig_loc; } =
+   {
+@@ -99,7 +103,8 @@ let mapper =
+       pmb_expr = ({
+         pmod_desc = Pmod_constraint (
+           ({ pmod_desc = Pmod_ident { txt = Longident.Lident ident; _ }; _ } as m),
+-          ({ pmty_desc = Pmty_signature signature_items; _ } as mty)
++          (Some { pmty_desc = Pmty_signature { psg_items = signature_items; _ }; _ } as mty),
++          modes
+         );
+         _
+       } as expr);
+@@ -108,7 +113,8 @@ let mapper =
+     { binding with pmb_expr = { expr with
+       pmod_desc = Pmod_constraint (
+         { m with pmod_desc = Pmod_structure (structure_of_signature signature_items) },
+-        mty
++        mty,
++        modes
+       )
+     } }
+ 

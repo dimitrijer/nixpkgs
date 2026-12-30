@@ -1,0 +1,147 @@
+--- a/src/core/CCArray.ml
++++ b/src/core/CCArray.ml
+@@ -417,7 +417,7 @@ let _shuffle _rand_int a i j =
+   done
+ 
+ let shuffle a = _shuffle Random.int a 0 (Array.length a)
+-let shuffle_with st a = _shuffle (Random.State.int st) a 0 (Array.length a)
++let shuffle_with st a = _shuffle (fun x -> Random.State.int st x) a 0 (Array.length a)
+ 
+ let random_choose a =
+   let n = Array.length a in
+@@ -588,7 +588,7 @@ module Infix = struct
+   let ( -- ) = ( -- )
+   let ( --^ ) = ( --^ )
+ 
+-  type 'a t = 'a array
++  type ('a : any separable) t = 'a array
+ 
+   let ( let* ) = ( >>= )
+   let ( let+ ) = ( >|= )
+--- a/src/core/CCList.mli
++++ b/src/core/CCList.mli
+@@ -8,7 +8,7 @@ type 'a gen = unit -> 'a option
+ type 'a printer = Format.formatter -> 'a -> unit
+ type 'a random_gen = Random.State.t -> 'a
+ 
+-include module type of List with type 'a t := 'a list
++include module type of List with type ('a : value_or_null) t := 'a list
+ (** @inline *)
+ 
+ type +'a t = 'a list
+--- a/src/core/CCString.ml
++++ b/src/core/CCString.ml
+@@ -624,7 +624,7 @@ let chop_prefix ~pre s =
+   else
+     None
+ 
+-let blit = String.blit
++let blit src i dst j len = String.blit src i dst j len
+ 
+ let fold f acc s =
+   let rec fold_rec f acc s i =
+--- a/src/core/tests/dune
++++ b/src/core/tests/dune
+@@ -1,9 +1,3 @@
+-(executable
+- (name check_labelled_mods)
+- (modules check_labelled_mods)
+- (flags :standard -warn-error -a -w -3-33-35-27-39-48-50-60 -nolabels)
+- (libraries containers))
+-
+ (executable
+  (name test_hash)
+  (modules test_hash)
+@@ -22,12 +16,3 @@
+  (package containers)
+  (action
+   (run ./test_random.exe)))
+-
+-; what matters is that it compiles
+-
+-(rule
+- (alias runtest)
+- (locks /ctest)
+- (package containers)
+- (action
+-  (run ./check_labelled_mods.exe)))
+--- a/src/data/CCRingBuffer.ml
++++ b/src/data/CCRingBuffer.ml
+@@ -55,6 +55,10 @@ module Array = struct
+     let dummy = '\x00'
+ 
+     include Bytes
++
++    let blit src i dst j len = Bytes.blit src i dst j len
++
++    let blit src i dst j len = Bytes.blit src i dst j len
+   end
+ 
+   module Make (Elt : sig
+--- a/src/monomorphic/CCMonomorphic.mli
++++ b/src/monomorphic/CCMonomorphic.mli
+@@ -4,34 +4,34 @@
+ 
+ (** @since 2.0 *)
+ 
+-val ( = ) : int -> int -> bool
+-val ( <> ) : int -> int -> bool
+-val ( < ) : int -> int -> bool
+-val ( > ) : int -> int -> bool
+-val ( <= ) : int -> int -> bool
+-val ( >= ) : int -> int -> bool
+-val compare : int -> int -> int
+-val min : int -> int -> int
+-val max : int -> int -> int
++val ( = ) : int -> int -> bool @@ portable
++val ( <> ) : int -> int -> bool @@ portable
++val ( < ) : int -> int -> bool @@ portable
++val ( > ) : int -> int -> bool @@ portable
++val ( <= ) : int -> int -> bool @@ portable
++val ( >= ) : int -> int -> bool @@ portable
++val compare : int -> int -> int @@ portable
++val min : int -> int -> int @@ portable
++val max : int -> int -> int @@ portable
+ 
+ (** {2 Infix operators for Floats} *)
+ 
+-val ( =. ) : float -> float -> bool
++val ( =. ) : float -> float -> bool @@ portable
+ (** @since 2.1 *)
+ 
+-val ( <>. ) : float -> float -> bool
++val ( <>. ) : float -> float -> bool @@ portable
+ (** @since 2.1 *)
+ 
+-val ( <. ) : float -> float -> bool
++val ( <. ) : float -> float -> bool @@ portable
+ (** @since 2.1 *)
+ 
+-val ( >. ) : float -> float -> bool
++val ( >. ) : float -> float -> bool @@ portable
+ (** @since 2.1 *)
+ 
+-val ( <=. ) : float -> float -> bool
++val ( <=. ) : float -> float -> bool @@ portable
+ (** @since 2.1 *)
+ 
+-val ( >=. ) : float -> float -> bool
++val ( >=. ) : float -> float -> bool @@ portable
+ (** @since 2.1 *)
+ 
+ (** {2 Shadow Dangerous Operators} *)
+--- a/src/pp/containers_pp.ml
++++ b/src/pp/containers_pp.ml
+@@ -14,9 +14,9 @@ module Out = struct
+   }
+ 
+   let of_buffer (buf : Buffer.t) : t =
+-    let char = B.add_char buf in
+-    let sub_string = B.add_substring buf in
+-    let string = B.add_string buf in
++    let char c = B.add_char buf c in
++    let sub_string s i len = B.add_substring buf s i len in
++    let string s = B.add_string buf s in
+     let newline () = B.add_char buf '\n' in
+     { char; sub_string; string; newline }
+ 

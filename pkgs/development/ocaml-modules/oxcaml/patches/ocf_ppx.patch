@@ -1,0 +1,29 @@
+--- a/ppx/ppx_ocf.ml
++++ b/ppx/ppx_ocf.ml
+@@ -101,7 +101,7 @@ type field =
+ let params_of_type_params l =
+   let f ct acc =
+     match ct.ptyp_desc with
+-      Ptyp_var s -> s :: acc
++      Ptyp_var (s, _) -> s :: acc
+     | _ -> acc
+   in
+   list_remove_doubles (List.fold_right f l [])
+@@ -178,7 +178,7 @@ let mk_field l =
+     | Some {attr_payload = PStr [ { pstr_desc = Pstr_eval (e,_) } ]} ->
+         begin
+           match e.pexp_desc with
+-          | Pexp_tuple[wrapper;default] ->
++          | Pexp_tuple[None, wrapper; None, default] ->
+               (Some wrapper, Some default)
+           | _ ->
+               kerror e.pexp_loc
+@@ -192,7 +192,7 @@ let mk_field l =
+   let params =
+     match l.pld_type.ptyp_desc with
+       Ptyp_constr (_,params) -> params_of_type_params params
+-    | Ptyp_var s -> [s]
++    | Ptyp_var (s, _) -> [s]
+     | _ -> []
+   in
+   { name = l.pld_name ;

@@ -1,0 +1,220 @@
+--- a/src/Visitors.ml
++++ b/src/Visitors.ml
+@@ -149,7 +149,7 @@ let check_regularity loc tycon (formals : tyvars) (actuals : core_types) =
+   (* Check that the parameters match. *)
+   if not X.irregular && not (
+     fold_left2 (fun ok formal actual ->
+-      ok && (X.poly formal || actual.ptyp_desc = Ptyp_var formal)
++      ok && (X.poly formal || (match actual.ptyp_desc with Ptyp_var (v, _) -> v = formal | _ -> false))
+     ) true formals actuals
+   ) then
+     raise_errorf ~loc "%s: the type constructor %s is irregular." plugin tycon
+@@ -963,7 +963,7 @@ let rec visit_type (env_in_scope : bool) (ty : core_type) : expression =
+      which we must have received as an argument. *)
+   | false,
+     NonOpaque,
+-    Ptyp_var alpha ->
++    Ptyp_var (alpha, _) ->
+       if X.poly alpha then
+         evar (tyvar_visitor_function alpha)
+       else
+@@ -973,7 +973,8 @@ let rec visit_type (env_in_scope : bool) (ty : core_type) : expression =
+      is easier. *)
+   | true,
+     NonOpaque,
+-    Ptyp_tuple tys ->
++    Ptyp_tuple ltys ->
++      let tys = List.map snd ltys in
+       (* Construct a function that takes [arity] tuples as arguments. *)
+       (* See [constructor_declaration] for comments. *)
+       let xss = componentss tys in
+@@ -1003,16 +1004,14 @@ let rec visit_type (env_in_scope : bool) (ty : core_type) : expression =
+       )
+ 
+   (* An unsupported construct. *)
+-  | _, _, Ptyp_any
++  | _, _, Ptyp_any _
+   | _, _, Ptyp_arrow _
+   | _, _, Ptyp_object _
+   | _, _, Ptyp_class _
+   | _, _, Ptyp_alias _
+   | _, _, Ptyp_variant _
+   | _, _, Ptyp_poly _
+-  | _, _, Ptyp_package _
+-  | _, _, Ptyp_open _
+-  | _, _, Ptyp_extension _ ->
++  | _, _, _ ->
+       unsupported ty
+ 
+ and visit_types tys (ess : expressions list) : expressions =
+@@ -1073,7 +1072,8 @@ let constructor_declaration decl (cd : constructor_declaration) : case =
+   let xss, tys, pss, (builder : builder) =
+   match cd.pcd_args with
+     (* A traditional data constructor. *)
+-    | Pcstr_tuple tys ->
++    | Pcstr_tuple args ->
++        let tys = List.map (fun a -> a.pca_type) args in
+         let xss = componentss tys in
+         let pss = transpose arity (pvarss xss) in
+         xss, tys, pss, fun rs -> constr datacon (evars rs)
+--- a/src/VisitorsAnalysis.ml
++++ b/src/VisitorsAnalysis.ml
+@@ -199,9 +199,9 @@ let fix =
+ 
+ let type_param_to_tyvar ((ty, _) : core_type * (variance * injectivity)) : tyvar =
+   match ty.ptyp_desc with
+-  | Ptyp_var tv ->
++  | Ptyp_var (tv, _) ->
+       tv
+-  | Ptyp_any ->
++  | Ptyp_any _ ->
+       (* This error occurs if a formal type parameter is a wildcard [_].
+          We could support this form, but it makes life slightly simpler
+          to disallow it. It is usually used only in GADTs anyway. *)
+@@ -244,6 +244,18 @@ let is_local (decls : type_declaration list) (tycon : Longident.t)
+ 
+ (* -------------------------------------------------------------------------- *)
+ 
++(* An error message about an unsupported type. *)
++
++let unsupported ty =
++  let loc = ty.ptyp_loc in
++  raise_errorf ~loc
++    "%s: cannot deal with the type %s.\n\
++     Consider annotating it with [@opaque]."
++    plugin
++    (string_of_core_type ty)
++
++(* -------------------------------------------------------------------------- *)
++
+ (* [occurs_type alpha ty] tests whether the type variable [alpha] occurs in
+    the type [ty]. This function goes down into all OCaml types, even those
+    that are not supported by [visitors]. *)
+@@ -252,17 +264,18 @@ exception Occurs of loc
+ 
+ let rec occurs_type (alpha : tyvar) (ty : core_type) : unit =
+   match ty.ptyp_desc with
+-  | Ptyp_any ->
++  | Ptyp_any _ ->
+       ()
+-  | Ptyp_var beta ->
++  | Ptyp_var (beta, _) ->
+       if alpha = beta then
+         raise (Occurs ty.ptyp_loc)
+-  | Ptyp_alias (ty, _) ->
++  | Ptyp_alias (ty, _, _) ->
+       (* This is not a binder; just go down into it. *)
+       occurs_type alpha ty
+-  | Ptyp_arrow (_, ty1, ty2) ->
++  | Ptyp_arrow (_, ty1, ty2, _, _) ->
+       occurs_types alpha [ ty1; ty2 ]
+-  | Ptyp_tuple tys
++  | Ptyp_tuple tys ->
++      occurs_types alpha (List.map snd tys)
+   | Ptyp_constr (_, tys)
+   | Ptyp_class (_, tys) ->
+       occurs_types alpha tys
+@@ -279,10 +292,10 @@ let rec occurs_type (alpha : tyvar) (ty : core_type) : unit =
+         occurs_type alpha ty
+   | Ptyp_package (_, ltys) ->
+       List.iter (fun (_, ty) -> occurs_type alpha ty) ltys
+-  | Ptyp_open (_, ty) ->
+-      occurs_type alpha ty
+   | Ptyp_extension (_, payload) ->
+       occurs_payload alpha payload
++  | _ ->
++      unsupported ty
+ 
+ and occurs_types alpha tys =
+   List.iter (occurs_type alpha) tys
+@@ -307,16 +320,6 @@ and occurs_payload alpha = function
+ 
+ (* -------------------------------------------------------------------------- *)
+ 
+-(* An error message about an unsupported type. *)
+-
+-let unsupported ty =
+-  let loc = ty.ptyp_loc in
+-  raise_errorf ~loc
+-    "%s: cannot deal with the type %s.\n\
+-     Consider annotating it with [@opaque]."
+-    plugin
+-    (string_of_core_type ty)
+-
+ (* -------------------------------------------------------------------------- *)
+ 
+ (* [at_opaque f ty] applies the function [f] to every [@opaque] component of
+@@ -324,12 +327,11 @@ let unsupported ty =
+ 
+ let rec at_opaque (f : core_type -> unit) (ty : core_type) : unit =
+   match opacity ty.ptyp_attributes, ty.ptyp_desc with
+-  | NonOpaque, Ptyp_any
++  | NonOpaque, Ptyp_any _
+   | NonOpaque, Ptyp_var _ ->
+       ()
+-  | NonOpaque, Ptyp_open (_, ty) ->
+-      at_opaque f ty
+-  | NonOpaque, Ptyp_tuple tys
++  | NonOpaque, Ptyp_tuple tys ->
++      List.iter (fun (_, ty) -> at_opaque f ty) tys
+   | NonOpaque, Ptyp_constr (_, tys) ->
+       List.iter (at_opaque f) tys
+   | Opaque, _ ->
+@@ -340,8 +342,7 @@ let rec at_opaque (f : core_type -> unit) (ty : core_type) : unit =
+   | NonOpaque, Ptyp_alias _
+   | NonOpaque, Ptyp_variant _
+   | NonOpaque, Ptyp_poly _
+-  | NonOpaque, Ptyp_package _
+-  | NonOpaque, Ptyp_extension _ ->
++  | NonOpaque, _ ->
+       unsupported ty
+ 
+ (* -------------------------------------------------------------------------- *)
+@@ -385,12 +386,12 @@ type renaming =
+ 
+ let rec subst_type (sigma : substitution) (ty : core_type) : core_type =
+   match opacity ty.ptyp_attributes, ty.ptyp_desc with
+-  | NonOpaque, Ptyp_any ->
++  | NonOpaque, Ptyp_any _ ->
+       ty
+-  | NonOpaque, Ptyp_var alpha ->
++  | NonOpaque, Ptyp_var (alpha, _) ->
+       sigma alpha
+   | NonOpaque, Ptyp_tuple tys ->
+-      { ty with ptyp_desc = Ptyp_tuple (subst_types sigma tys) }
++      { ty with ptyp_desc = Ptyp_tuple (List.map (fun (l, ty) -> l, subst_type sigma ty) tys) }
+   | NonOpaque, Ptyp_constr (tycon, tys) ->
+       { ty with ptyp_desc = Ptyp_constr (tycon, subst_types sigma tys) }
+   | Opaque, _ ->
+@@ -401,9 +402,7 @@ let rec subst_type (sigma : substitution) (ty : core_type) : core_type =
+   | NonOpaque, Ptyp_alias _
+   | NonOpaque, Ptyp_variant _
+   | NonOpaque, Ptyp_poly _
+-  | NonOpaque, Ptyp_package _
+-  | NonOpaque, Ptyp_open _
+-  | NonOpaque, Ptyp_extension _ ->
++  | NonOpaque, _ ->
+       unsupported ty
+ 
+ and subst_types sigma tys =
+--- a/src/VisitorsCompatibility.ml
++++ b/src/VisitorsCompatibility.ml
+@@ -73,7 +73,7 @@ let exp_send (e : expression) (m : string) : expression =
+    The function [quantifiers] compensates for this. *)
+ 
+ let quantifiers qs : string list =
+-  List.map str2string qs
++  List.map (fun (q, _) -> str2string q) qs
+ 
+ (* In the data constructor [Ptyp_object (methods, _)], the type of [methods] has
+    changed from [(string loc * attributes * core_type) list] in OCaml 4.05 to
+--- a/src/VisitorsGeneration.ml
++++ b/src/VisitorsGeneration.ml
+@@ -338,6 +338,7 @@ let efail (_ : string) : expression =
+ 
+ let include_ (e : module_expr) : structure_item =
+   Str.include_ {
++    pincl_kind = Structure;
+     pincl_mod = e;
+     pincl_loc = Location.none;
+     pincl_attributes = [];

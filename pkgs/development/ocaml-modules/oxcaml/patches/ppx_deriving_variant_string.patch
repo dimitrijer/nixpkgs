@@ -1,0 +1,26 @@
+--- a/src/fromString.ml
++++ b/src/fromString.ml
+@@ -129,8 +129,8 @@ let rec expr_of_typ ~deriver ~outer_typ typ =
+         [ Exp.case (pvar "s") expr ]
+     in
+     Exp.function_ (non_payload_cases @ catch_all)
+-  | { ptyp_desc = Ptyp_var name; _ } -> [%expr [%e evar ~loc ("poly_" ^ name)] fmt]
+-  | { ptyp_desc = Ptyp_alias (typ, _); _ } -> expr_of_typ ~deriver ~outer_typ typ
++  | { ptyp_desc = Ptyp_var (name, _); _ } -> [%expr [%e evar ~loc ("poly_" ^ name)] fmt]
++  | { ptyp_desc = Ptyp_alias (typ, _, _); _ } -> expr_of_typ ~deriver ~outer_typ typ
+   | { ptyp_loc; _ } -> raise_errorf ~loc:ptyp_loc "%s cannot be derived for %s" deriver (string_of_core_type typ)
+ 
+ let str_of_type ~casing ~deriver ({ ptype_loc = loc; _ } as type_decl) =
+--- a/src/toString.ml
++++ b/src/toString.ml
+@@ -72,8 +72,8 @@ let rec expr_of_typ ~deriver typ =
+         | _ -> raise_errorf ~loc:ptyp_loc "%s cannot be derived for %s" deriver (string_of_core_type typ))
+     in
+     Exp.function_ cases
+-  | { ptyp_desc = Ptyp_var name; _ } -> [%expr [%e evar ~loc ("poly_" ^ name)] fmt]
+-  | { ptyp_desc = Ptyp_alias (typ, _); _ } -> expr_of_typ ~deriver typ
++  | { ptyp_desc = Ptyp_var (name, _); _ } -> [%expr [%e evar ~loc ("poly_" ^ name)] fmt]
++  | { ptyp_desc = Ptyp_alias (typ, _, _); _ } -> expr_of_typ ~deriver typ
+   | { ptyp_loc; _ } -> raise_errorf ~loc:ptyp_loc "%s cannot be derived for %s" deriver (string_of_core_type typ)
+ 
+ let str_of_type ~casing ~deriver ({ ptype_loc = loc; _ } as type_decl) =

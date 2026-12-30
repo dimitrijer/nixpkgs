@@ -1,0 +1,35 @@
+--- a/library/run-ocaml-tests.sh
++++ b/library/run-ocaml-tests.sh
+@@ -11,7 +11,7 @@ for file in *Auxiliary.ml
+ do
+   echo $file
+   file_nat=${file%.ml}.native
+-  ocamlfind ocamlc -package zarith -linkpkg -dllpath-all -o ${file_nat} -I ocaml-lib/_build_zarith extract.cma ${file}
++  ocamlfind ocamlc -package zarith -linkpkg -dllpath-all -o ${file_nat} -I ocaml-lib/_build_zarith -I ocaml-lib/_build_zarith/num_impl_zarith extract.cma ${file}
+ done
+ 
+ for file in *.native
+--- a/ocaml-lib/num_impl_zarith/rational_impl.ml
++++ b/ocaml-lib/num_impl_zarith/rational_impl.ml
+@@ -3,4 +3,11 @@ module QI = struct
+   let floor x = Z.fdiv (num x) (den x)
+   let ceiling x = Z.cdiv (num x) (den x)
+   let of_big_int = of_bigint
++  (* Zarith's take local arguments with OxCaml. *)
++  let compare x y = Q.compare x y
++  let equal x y = Q.equal x y
++  let leq x y = Q.leq x y
++  let geq x y = Q.geq x y
++  let lt x y = Q.lt x y
++  let gt x y = Q.gt x y
+ end
+--- a/src/ulib/batUTF8.ml
++++ b/src/ulib/batUTF8.ml
+@@ -215,6 +215,7 @@ struct
+   include Buffer
+   type buf = t
+   let add_char = add_uchar
++  let add_string b s = Buffer.add_string b s
+ end
+ 
+ let map f us =

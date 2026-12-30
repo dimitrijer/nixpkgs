@@ -1,0 +1,154 @@
+--- a/ppx/coverage/instrument.ml
++++ b/ppx/coverage/instrument.ml
+@@ -167,7 +167,7 @@ let rec is_trivial_syntactic_value e =
+   | Pexp_function _ | Pexp_poly _ | Pexp_ident _ | Pexp_constant _
+   | Pexp_construct (_, None) ->
+       true
+-  | Pexp_constraint (inner, _) | Pexp_coerce (inner, _, _) ->
++  | Pexp_constraint (inner, _, _) | Pexp_coerce (inner, _, _) ->
+       is_trivial_syntactic_value inner
+   | _ -> false
+ 
+@@ -390,8 +390,11 @@ class instrumenter st =
+                 let rec leaf body =
+                   match body.pexp_desc with
+                   | Pexp_function _ -> body
+-                  | Pexp_constraint (inner, t) ->
+-                      { body with pexp_desc = Pexp_constraint (leaf inner, t) }
++                  | Pexp_constraint (inner, t, modes) ->
++                      {
++                        body with
++                        pexp_desc = Pexp_constraint (leaf inner, t, modes);
++                      }
+                   | Pexp_coerce (inner, t, t') ->
+                       { body with pexp_desc = Pexp_coerce (leaf inner, t, t') }
+                   | _ -> entry st body
+@@ -448,15 +451,18 @@ class instrumenter st =
+                 let let_ = operand let_ in
+                 let ands = List.map operand ands in
+                 Exp.letop ~loc ~attrs let_ ands (entry st (traverse Tail body))
+-            | Pexp_let (rec_flag, bindings, body) ->
++            | Pexp_let (mutable_flag, rec_flag, bindings, body) ->
+                 let bound =
+                   match bindings with [ _ ] -> Before body | _ -> Nontail
+                 in
+                 let bindings =
+                   List.map (self#binding (traverse bound)) bindings
+                 in
+-                Exp.let_ ~loc ~attrs rec_flag bindings
+-                  (traverse (inherited position) body)
++                let body = traverse (inherited position) body in
++                {
++                  e with
++                  pexp_desc = Pexp_let (mutable_flag, rec_flag, bindings, body);
++                }
+             | Pexp_sequence (first, second) ->
+                 let second = traverse (inherited position) second in
+                 (* After [if c then e], reaching the rest is informative:
+@@ -471,7 +477,8 @@ class instrumenter st =
+             | Pexp_unreachable ->
+                 e
+             | Pexp_tuple es ->
+-                Exp.tuple ~loc ~attrs (List.map (traverse Nontail) es)
++                let es = List.map (fun (l, x) -> (l, traverse Nontail x)) es in
++                { e with pexp_desc = Pexp_tuple es }
+             | Pexp_construct (c, arg) ->
+                 Exp.construct ~loc ~attrs c (Option.map (traverse Nontail) arg)
+             | Pexp_variant (c, arg) ->
+@@ -487,18 +494,18 @@ class instrumenter st =
+             | Pexp_setfield (record, f, value) ->
+                 let record = traverse Nontail record in
+                 Exp.setfield ~loc ~attrs record f (traverse Nontail value)
+-            | Pexp_array es ->
+-                Exp.array ~loc ~attrs (List.map (traverse Nontail) es)
+-            | Pexp_constraint (inner, t) ->
+-                Exp.constraint_ ~loc ~attrs
+-                  (traverse (inherited position) inner)
+-                  t
++            | Pexp_array (mutable_flag, es) ->
++                let es = List.map (traverse Nontail) es in
++                { e with pexp_desc = Pexp_array (mutable_flag, es) }
++            | Pexp_constraint (inner, t, modes) ->
++                let inner = traverse (inherited position) inner in
++                { e with pexp_desc = Pexp_constraint (inner, t, modes) }
+             | Pexp_coerce (inner, t, t') ->
+                 Exp.coerce ~loc ~attrs
+                   (traverse (inherited position) inner)
+                   t t'
+-            | Pexp_setinstvar (f, value) ->
+-                Exp.setinstvar ~loc ~attrs f (traverse Nontail value)
++            | Pexp_setvar (f, value) ->
++                { e with pexp_desc = Pexp_setvar (f, traverse Nontail value) }
+             | Pexp_override fields ->
+                 Exp.override ~loc ~attrs
+                   (List.map (fun (f, x) -> (f, traverse Nontail x)) fields)
+@@ -512,10 +519,12 @@ class instrumenter st =
+             | Pexp_open (decl, body) ->
+                 let decl = self#open_declaration decl in
+                 Exp.open_ ~loc ~attrs decl (traverse (inherited position) body)
+-            | Pexp_newtype (t, body) ->
+-                Exp.newtype ~loc ~attrs t (traverse (inherited position) body)
++            | Pexp_newtype (t, jkind, body) ->
++                let body = traverse (inherited position) body in
++                { e with pexp_desc = Pexp_newtype (t, jkind, body) }
+             | Pexp_object c -> Exp.object_ ~loc ~attrs (self#class_structure c)
+             | Pexp_pack m -> Exp.pack ~loc ~attrs (self#module_expr m)
++            | _ -> e
+         (* The default of an optional argument runs only when the caller
+            omits the argument, so it is a block. *)
+         and param p =
+--- a/ppx/mutate/instrument.ml
++++ b/ppx/mutate/instrument.ml
+@@ -442,7 +442,7 @@ let rec is_trivial_syntactic_value e =
+   | Pexp_function _ | Pexp_poly _ | Pexp_ident _ | Pexp_constant _
+   | Pexp_construct (_, None) ->
+       true
+-  | Pexp_constraint (inner, _) | Pexp_coerce (inner, _, _) ->
++  | Pexp_constraint (inner, _, _) | Pexp_coerce (inner, _, _) ->
+       is_trivial_syntactic_value inner
+   | _ -> false
+ 
+--- a/ppx/ppx_windtrap.ml
++++ b/ppx/ppx_windtrap.ml
+@@ -100,7 +100,7 @@ let tags_of attr =
+     | PStr
+         [ { pstr_desc = Pstr_eval ({ pexp_desc = Pexp_tuple es; _ }, _); _ } ]
+       ->
+-        List.map tag es
++        List.map (fun (_, e) -> tag e) es
+     | PStr [ { pstr_desc = Pstr_eval (e, _); _ } ] -> [ tag e ]
+     | _ -> err ()
+ 
+--- a/test/unit/test_loc.ml
++++ b/test/unit/test_loc.ml
+@@ -142,7 +142,7 @@ let keeps_the_backtrace () =
+   let raised_at, lines = backtrace_lines () in
+   satisfies
+     ~claim:("a frame at " ^ raised_at)
+-    (list string) (List.mem raised_at) lines
++    (list string) (fun ls -> List.mem raised_at ls) lines
+ 
+ let capturing =
+   group "Capturing"
+--- a/test/unit/test_shrink.ml
++++ b/test/unit/test_shrink.ml
+@@ -534,7 +534,7 @@ let set () =
+       (s ^-> s ^-> makes s)
+       Ints.union
+       (fun a b -> if b = [] then a else b);
+-    command "mem" (elt @-> s ^-> returns bool) Ints.mem List.mem;
++    command "mem" (elt @-> s ^-> returns bool) Ints.mem (fun x l -> List.mem x l);
+     command "elements" (s ^-> returns (list int)) Ints.elements Fun.id;
+   ]
+ 
+--- a/test/unit/test_stateful.ml
++++ b/test/unit/test_stateful.ml
+@@ -2027,7 +2027,7 @@ let fast_set_commands () =
+       Int_set.union Fast_set.union;
+     command ~__POS__:(at 14) "mem"
+       (elt @-> set ^-> returns bool)
+-      Int_set.mem Fast_set.mem;
++      Int_set.mem (fun x s -> Fast_set.mem x s);
+     command ~__POS__:(at 15) "elements"
+       (set ^-> returns (list int))
+       Int_set.elements Fast_set.elements;

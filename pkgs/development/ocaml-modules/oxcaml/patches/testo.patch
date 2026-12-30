@@ -1,0 +1,17 @@
+--- a/core/Store.ml
++++ b/core/Store.ml
+@@ -551,12 +551,12 @@ let with_redirect_fds ~(from : Unix.file_descr list) ~to_ func () =
+       P.return ())
+     (fun () ->
+       (* redirect all fds in [from] to the fd [to_] *)
+-      List.iter (Unix.dup2 to_) from;
++      List.iter (fun fd -> Unix.dup2 to_ fd) from;
+       P.protect
+         ~finally:(fun () ->
+           (* cancel the redirects by restoring the [from] fds to their
+              originals *)
+-          List.iter2 Unix.dup2 originals from;
++          List.iter2 (fun a b -> Unix.dup2 a b) originals from;
+           P.return ())
+         func)
+ 

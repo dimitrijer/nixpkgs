@@ -1,0 +1,11 @@
+--- a/pure-html/pure_html.ml
++++ b/pure-html/pure_html.ml
+@@ -96,7 +96,7 @@ let rec write_tag ~xml p = function
+ 
+ let to_string ~xml node =
+   let buf = Buffer.create 256 in
+-  write_tag ~xml (Buffer.add_string buf) node;
++  write_tag ~xml (fun s -> Buffer.add_string buf s) node;
+   Buffer.contents buf
+ 
+ let pp ppf node = node |> to_string ~xml:false |> Format.pp_print_string ppf

@@ -1,0 +1,52 @@
+--- a/src/msgpck.ml
++++ b/src/msgpck.ml
+@@ -33,9 +33,9 @@ module SIBO = struct
+ 
+   include EndianString.BigEndian
+ 
+-  let length = String.length
+-  let blit = Bytes.blit_string
+-  let sub = String.sub
++  let length s = String.length s
++  let blit src ofs dst ofs' len = Bytes.blit_string src ofs dst ofs' len
++  let sub s ofs len = String.sub s ofs len
+   let create_out = Bytes.create
+ end
+ 
+@@ -45,9 +45,9 @@ module BIBO = struct
+ 
+   include EndianBytes.BigEndian
+ 
+-  let length = Bytes.length
+-  let blit = Bytes.blit_string
+-  let sub = Bytes.sub_string
++  let length s = Bytes.length s
++  let blit src ofs dst ofs' len = Bytes.blit_string src ofs dst ofs' len
++  let sub s ofs len = Bytes.sub_string s ofs len
+   let create_out = Bytes.create
+ end
+ 
+@@ -62,9 +62,9 @@ module SIBUFO = struct
+   let set_int32 buf _i i = Buffer.add_int32_be buf i
+   let set_int64 buf _i i = Buffer.add_int64_be buf i
+   let set_double buf _i f = Buffer.add_int64_be buf (Int64.bits_of_float f)
+-  let length = String.length
++  let length s = String.length s
+   let blit i i_pos o _o_pos len = Buffer.add_substring o i i_pos len
+-  let sub = String.sub
++  let sub s ofs len = String.sub s ofs len
+   let create_out = Buffer.create
+ end
+ 
+@@ -79,9 +79,9 @@ module BIBUFO = struct
+   let set_int32 buf _i i = Buffer.add_int32_be buf i
+   let set_int64 buf _i i = Buffer.add_int64_be buf i
+   let set_double buf _i f = Buffer.add_int64_be buf (Int64.bits_of_float f)
+-  let length = Bytes.length
++  let length s = Bytes.length s
+   let blit i i_pos o _o_pos len = Buffer.add_substring o i i_pos len
+-  let sub = Bytes.sub_string
++  let sub s ofs len = Bytes.sub_string s ofs len
+   let create_out = Buffer.create
+ end
+ 

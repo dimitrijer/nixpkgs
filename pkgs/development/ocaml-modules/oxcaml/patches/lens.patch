@@ -1,0 +1,12 @@
+--- a/src/ppx_deriving_lens.ml
++++ b/src/ppx_deriving_lens.ml
+@@ -44,7 +44,8 @@ let updated_record record field value =
+ let declare_module loc module_name signatures =
+   {psig_desc = Psig_module
+     {pmd_name = {txt = module_name; loc};
+-     pmd_type = {pmty_desc = Pmty_signature signatures; pmty_loc = loc; pmty_attributes = [] };
++     pmd_modalities = [];
++     pmd_type = {pmty_desc = Pmty_signature {psg_items = signatures; psg_modalities = []; psg_loc = loc}; pmty_loc = loc; pmty_attributes = [] };
+      pmd_loc = loc;
+      pmd_attributes = []};
+   psig_loc = loc}

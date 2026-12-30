@@ -1,0 +1,99 @@
+--- a/ppx/compat_new.ml
++++ b/ppx/compat_new.ml
+@@ -6,7 +6,8 @@ let pexp_function ~loc l =
+ 
+ (** Compatibility wrapper around [Ppxlib.value_binding] *)
+ let pvb pvb_expr pvb_pat pvb_attributes pvb_loc =
+-  Ppxlib.{ pvb_expr; pvb_pat; pvb_attributes; pvb_loc; pvb_constraint = None }
++  Ppxlib.{ pvb_expr; pvb_pat; pvb_attributes; pvb_loc; pvb_constraint = None;
++            pvb_is_poly = false; pvb_modes = [] }
+ 
+ (** Compatibility wrapper to get the string of a [Ptyp_alias] *)
+ let string_of_ptyp_alias a = a.Ppxlib.txt
+--- a/ppx/config.ml
++++ b/ppx/config.ml
+@@ -72,7 +72,7 @@ let rec interpret =
+                               { txt = Lident s'; _ }); pexp_loc; _ } ->
+       Ok (I (Loc.make ~loc:pexp_loc (s ^ "." ^ s')))
+   | { pexp_desc = Pexp_construct ({ txt = Lident "::"; _ },
+-                                  Some { pexp_desc = Pexp_tuple [hd; tl]; _ }); _ }
++                                  Some { pexp_desc = Pexp_tuple [None, hd; None, tl]; _ }); _ }
+   | { pexp_desc = Pexp_sequence (hd, tl); _ } ->
+       Result.bind (interpret tl) (function
+         | L tl -> Result.bind (interpret hd) (function I s -> Ok (L (s::tl)) | _ -> unknown)
+--- a/ppx/ppx_marshal.ml
++++ b/ppx/ppx_marshal.ml
+@@ -38,17 +38,18 @@ let expr_of_core_type t =
+           ((Nolabel, wrap ~loc e)::args, lets)) ([], lets) params in
+         (List.rev args |> pexp_apply ~loc (pexp_ident ~loc constr) |> unwrap ~loc, lets, base)
+     | { ptyp_desc = Ptyp_tuple tuple; ptyp_loc = loc; _ } ->
++        let tuple = List.map snd tuple in
+         let tuplen = "tuple" ^ (List.length tuple |> Int.to_string) in
+         let (args, lets) = List.fold_left (fun (args, lets) param ->
+           let (e, lets, _) = expr_of_core_type_rec lets Opaque param in
+           ((Nolabel, wrap ~loc e)::args, lets)) ([], lets) tuple in
+         (List.rev args |> pexp_apply ~loc (evar ~loc tuplen) |> unwrap ~loc, lets, Opaque)
+-    | { ptyp_desc = Ptyp_var v; ptyp_loc = loc; _ } ->
++    | { ptyp_desc = Ptyp_var (v, _); ptyp_loc = loc; _ } ->
+         (* If we inherit from a type variable within a polymorphic variant, we know it is local to
+            the variant, so we can safely have the expression and the base disagree *)
+         let base = match base with Zero -> One (dot_t ~loc ["$M"; "_" ^ v]) | _ -> Opaque in
+         (pexp_ident ~loc (lident_t ~loc ("_$" ^ v)) |> unwrap ~loc, lets, base)
+-    | { ptyp_desc = Ptyp_alias (t, a); ptyp_loc = loc; _ } ->
++    | { ptyp_desc = Ptyp_alias (t, Some a, _); ptyp_loc = loc; _ } ->
+         let alias = string_of_ptyp_alias a in
+         let (e, (lets_v, lets_t), base) = expr_of_core_type_rec lets Zero t in
+         let str = pstr_type ~loc Nonrecursive [typedecl ~loc ("_" ^ alias) t] in
+@@ -93,7 +94,7 @@ let expr_of_core_type t =
+               let str_ty = ptyp_constr ~loc (lident_t ~loc:tag.loc "string") [] in
+               let args = match args with
+                 | [] -> []
+-                | { ptyp_desc = Ptyp_tuple l; _ }::[] -> l
++                | { ptyp_desc = Ptyp_tuple l; _ }::[] -> List.map snd l
+                 | _ -> args in
+               let (e, lets, _) = match args with
+                 | [] -> expr_of_core_type_rec lets Opaque str_ty
+@@ -276,7 +277,7 @@ let process_variant ctors =
+     | { pcd_name; pcd_args; pcd_loc = loc; _ }::tl ->
+         let args, err = match pcd_args with
+           | Pcstr_record _ -> [], true
+-          | Pcstr_tuple l -> l, false in
++          | Pcstr_tuple l -> List.map (fun arg -> arg.pca_type) l, false in
+         let str_ty = ptyp_constr ~loc:pcd_name.loc (lident_t ~loc:pcd_name.loc "string") [] in
+         let ty = begin match args with
+           | [] -> expr_of_core_type str_ty
+@@ -368,8 +369,8 @@ let process_decl ({ ptype_attributes; ptype_loc = loc; _ } as decl) =
+         | [] -> wrap ~loc expr
+         | l ->
+             List.fold_right (fun ({ ptyp_desc; ptyp_loc = loc; _ }, _) e -> match ptyp_desc with
+-              | Ptyp_any -> fun_' ~loc (ppat_any ~loc) e
+-              | Ptyp_var v -> fun_ ~loc ("_$" ^ v) e
++              | Ptyp_any _ -> fun_' ~loc (ppat_any ~loc) e
++              | Ptyp_var (v, _) -> fun_ ~loc ("_$" ^ v) e
+               | _ -> eerr_ma ~loc "can only marshal type variables") l (wrap ~loc expr) in
+       let pat = ppat_var ~loc ptype_name in
+       let attributes = [ignore_warn ~loc 33; ignore_warn ~loc 39] in
+--- a/ppx/ppx_marshal_ext.ml
++++ b/ppx/ppx_marshal_ext.ml
+@@ -87,7 +87,7 @@ let process ~partial loc lid arg_loc arg =
+ 
+         let expr =
+           pmod_structure ~loc [t_def; t_def'; pack_def; unpack_def]
+-          |> pmod_functor ~loc (Named (Some "%D" |> l, mtid ~loc "Gendarme" "S")) in
++          |> pmod_functor ~loc (Named (Some "%D" |> l, mtid ~loc "Gendarme" "S", [])) in
+ 
+         eexpr @ [module_binding ~loc ~name:(l (Some "Make")) ~expr |> pstr_module ~loc] in
+ 
+--- a/ppx/util_ext.ml
++++ b/ppx/util_ext.ml
+@@ -5,7 +5,9 @@ open Ast_builder.Default
+ let fun_' ~loc = pexp_fun ~loc Nolabel None
+ 
+ (** Generate a simple extension constructor kind *)
+-let ekind l = Pext_decl ([], Pcstr_tuple l, None)
++let ekind l =
++  let arg ty = { pca_type = ty; pca_loc = ty.ptyp_loc; pca_modalities = [] } in
++  Pext_decl ([], Pcstr_tuple (List.map arg l), None)
+ 
+ (** Generate a longident Loc.t from a string *)
+ let lident_t ~loc x = lident x |> Loc.make ~loc

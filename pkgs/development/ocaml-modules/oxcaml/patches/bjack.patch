@@ -1,0 +1,12 @@
+--- a/src/jack_stubs.c
++++ b/src/jack_stubs.c
+@@ -38,6 +38,9 @@
+  * @author Romain Beauxis
+  */
+ 
++/* Before jack_wrapper.h, which defines bool. */
++#include <caml/misc.h>
++
+ #include "jack_wrapper.h"
+ #include <jack/types.h>
+ #include <samplerate.h>

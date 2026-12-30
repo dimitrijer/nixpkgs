@@ -1,0 +1,11 @@
+--- a/src/lib/to_slow_flow.ml
++++ b/src/lib/to_slow_flow.ml
+@@ -62,7 +62,7 @@ module Tmp_db = struct
+     let rec unroll = function
+       | [] -> []
+       | l ->
+-          let tk, nxt = List.split_n l t.deletion_grouping in
++          let #(tk, nxt) = List.split_n l t.deletion_grouping in
+           Fmt.str "rm -f %s"
+             ( List.map tk ~f:(fun (v, _) -> Fmt.str "\"${%s}\"" v)
+             |> String.concat ~sep:" " )

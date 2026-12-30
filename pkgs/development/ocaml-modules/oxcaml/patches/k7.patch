@@ -1,0 +1,286 @@
+--- a/fuzz/fuzz_k7.ml
++++ b/fuzz/fuzz_k7.ml
+@@ -949,7 +949,7 @@ let test_output_order n = Fmt.kstr check_output_order "progress-%d>" (n land 255
+ 
+ let test_invisible_output_order n =
+   let decoy = Buffer.create 32 in
+-  Fmt.kstr (Buffer.add_string decoy) "progress-%d>" (n land 255);
++  Fmt.kstr (fun x -> Buffer.add_string decoy x) "progress-%d>" (n land 255);
+   Buffer.add_utf_8_uchar decoy (Uchar.of_int 0x200b);
+   check_output_order (Buffer.contents decoy)
+ 
+--- a/lib/asciicast.ml
++++ b/lib/asciicast.ml
+@@ -426,17 +426,17 @@ let string = json Jsont.string
+ 
+ let header ?idle t =
+   let b = Buffer.create 256 in
+-  Fmt.kstr (Buffer.add_string b)
++  Fmt.kstr (fun x -> Buffer.add_string b x)
+     {|{"version":3,"term":{"cols":%d,"rows":%d,"type":"xterm-256color"|}
+     t.columns t.rows;
+   Option.iter
+     (fun th ->
+-      Fmt.kstr (Buffer.add_string b) {|,"theme":{"fg":%s,"bg":%s,"palette":%s|}
++      Fmt.kstr (fun x -> Buffer.add_string b x) {|,"theme":{"fg":%s,"bg":%s,"palette":%s|}
+         (string th.foreground) (string th.background)
+         (string (String.concat ":" th.palette));
+       let colour name =
+         Option.iter (fun c ->
+-            Fmt.kstr (Buffer.add_string b) {|,%s:%s|} (string name) (string c))
++            Fmt.kstr (fun x -> Buffer.add_string b x) {|,%s:%s|} (string name) (string c))
+       in
+       colour "cursor" th.cursor;
+       colour "cursor_accent" th.cursor_accent;
+@@ -445,11 +445,11 @@ let header ?idle t =
+   Buffer.add_char b '}';
+   Option.iter
+     (fun ms ->
+-      Fmt.kstr (Buffer.add_string b) {|,"idle_time_limit":%d.%03d|} (ms / 1000)
++      Fmt.kstr (fun x -> Buffer.add_string b x) {|,"idle_time_limit":%d.%03d|} (ms / 1000)
+         (ms mod 1000))
+     idle;
+   Option.iter
+-    (fun c -> Fmt.kstr (Buffer.add_string b) {|,"command":%s|} (string c))
++    (fun c -> Fmt.kstr (fun x -> Buffer.add_string b x) {|,"command":%s|} (string c))
+     t.command;
+   Buffer.add_string b "}\n";
+   b
+@@ -458,7 +458,7 @@ let to_string ?idle t =
+   let b = header ?idle t in
+   let line ~prev ms code data =
+     let d = ms - prev in
+-    Fmt.kstr (Buffer.add_string b) "[%d.%03d,%s,%s]\n" (d / 1000) (d mod 1000)
++    Fmt.kstr (fun x -> Buffer.add_string b x) "[%d.%03d,%s,%s]\n" (d / 1000) (d mod 1000)
+       (string code) (string data)
+   in
+   ignore
+--- a/lib/quote.ml
++++ b/lib/quote.ml
+@@ -17,9 +17,9 @@ let pp ppf s =
+       | 0x0a -> Buffer.add_string b {|\n|}
+       | 0x0d -> Buffer.add_string b {|\r|}
+       | c when c < 0x20 || c = 0x7f ->
+-          Fmt.kstr (Buffer.add_string b) {|\x%02x|} c
++          Fmt.kstr (fun x -> Buffer.add_string b x) {|\x%02x|} c
+       | c when c >= 0x80 && c <= 0x9f ->
+-          Fmt.kstr (Buffer.add_string b) {|\u{%X}|} c
++          Fmt.kstr (fun x -> Buffer.add_string b x) {|\u{%X}|} c
+       | _ -> Buffer.add_utf_8_uchar b u);
+       go (i + Uchar.utf_decode_length d))
+   in
+--- a/lib/screen.ml
++++ b/lib/screen.ml
+@@ -461,7 +461,7 @@ let resize term ~rows ~cols =
+     Array.iteri
+       (fun r row ->
+         if r < rows then (
+-          Fmt.kstr (Buffer.add_string b) "\027[%d;1H" (r + 1);
++          Fmt.kstr (fun x -> Buffer.add_string b x) "\027[%d;1H" (r + 1);
+           let x = ref 0 in
+           Array.iter
+             (fun (c : cell) ->
+--- a/lib/svg.ml
++++ b/lib/svg.ml
+@@ -75,7 +75,7 @@ let hex rgb = Fmt.str "#%06x" rgb
+ (* Stands for the image's name prefix until the image is complete: escaped text
+    never holds a C0 control. *)
+ let ns = "\001"
+-let add_fill b rgb = Fmt.kstr (Buffer.add_string b) " fill=\"%s\"" (hex rgb)
++let add_fill b rgb = Fmt.kstr (fun x -> Buffer.add_string b x) " fill=\"%s\"" (hex rgb)
+ 
+ (* The foreground is the root's fill, which every element inherits. *)
+ let add_rect_paint t b = function
+@@ -96,7 +96,7 @@ let add_backgrounds t ~palette b ~from cells =
+             else y
+           in
+           let y = stop (x + 1) in
+-          Fmt.kstr (Buffer.add_string b)
++          Fmt.kstr (fun x -> Buffer.add_string b x)
+             "<rect x=\"%d\" width=\"%d\" height=\"%d\"" (x * t.cell_width)
+             ((y - x) * t.cell_width)
+             t.cell_height;
+@@ -145,7 +145,7 @@ let add_tspan t ~palette b (c : Screen.cell) xs text =
+   | Rgb rgb -> add_fill b rgb
+   | Foreground | Ansi _ -> ());
+   if classes <> [] then
+-    Fmt.kstr (Buffer.add_string b) " class=\"%s\""
++    Fmt.kstr (fun x -> Buffer.add_string b x) " class=\"%s\""
+       (String.concat " " (List.map (( ^ ) ns) classes));
+   Buffer.add_char b '>';
+   add_escaped b text;
+@@ -208,7 +208,7 @@ let add_double_underlines t ~palette b ~from cells =
+         let y = stop (x + 1) in
+         List.iter
+           (fun k ->
+-            Fmt.kstr (Buffer.add_string b)
++            Fmt.kstr (fun x -> Buffer.add_string b x)
+               "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\""
+               (x * t.cell_width)
+               (t.baseline + (k * thickness))
+@@ -229,7 +229,7 @@ let row_markup t ~palette ?(from = 0) row =
+   let texts = Buffer.create 256 in
+   add_texts t ~palette texts ~from cells;
+   if Buffer.length texts > 0 then (
+-    Fmt.kstr (Buffer.add_string b) "<text y=\"%d\">" t.baseline;
++    Fmt.kstr (fun x -> Buffer.add_string b x) "<text y=\"%d\">" t.baseline;
+     Buffer.add_buffer b texts;
+     Buffer.add_string b "</text>");
+   Buffer.contents b
+@@ -304,7 +304,7 @@ let row_id t ~palette d ~base row =
+               d.count <- d.count + 1;
+               Hashtbl.replace d.by_markup markup id;
+               Hashtbl.replace d.depths id depth;
+-              Fmt.kstr (Buffer.add_string d.defs) "<g id=\"%s\">%s</g>" id
++              Fmt.kstr (fun x -> Buffer.add_string d.defs x) "<g id=\"%s\">%s</g>" id
+                 markup;
+               Some id
+       in
+@@ -312,7 +312,7 @@ let row_id t ~palette d ~base row =
+       id
+ 
+ let add_cursor_defs t b =
+-  Fmt.kstr (Buffer.add_string b)
++  Fmt.kstr (fun x -> Buffer.add_string b x)
+     "<rect id=\"%sc\" width=\"%d\" height=\"%d\" fill=\"%s\"/><rect id=\"%sw\" \
+      width=\"%d\" height=\"%d\" fill=\"%s\"/>"
+     ns t.cell_width t.cell_height (hex t.palette.cursor) ns (2 * t.cell_width)
+@@ -322,13 +322,13 @@ let add_cursor t b screen (r, c) =
+   let cells = Screen.cells (Screen.rows screen).(r) in
+   let c = if c > 0 && cells.(c).width = 0 then c - 1 else c in
+   let cell = cells.(c) in
+-  Fmt.kstr (Buffer.add_string b)
++  Fmt.kstr (fun x -> Buffer.add_string b x)
+     "<use href=\"#%s%s\" class=\"%sk\" x=\"%d\" y=\"%d\"/>" ns
+     (if cell.width = 2 then "w" else "c")
+     ns (c * t.cell_width) (r * t.cell_height);
+   let text = Unicode.strip_format cell.text in
+   if cell.width > 0 && text <> "" && text <> " " && not (has Hidden cell) then (
+-    Fmt.kstr (Buffer.add_string b)
++    Fmt.kstr (fun x -> Buffer.add_string b x)
+       "<text class=\"%sk\" x=\"%d\" y=\"%d\" fill=\"%s\">" ns (c * t.cell_width)
+       ((r * t.cell_height) + t.baseline)
+       (hex t.palette.cursor_accent);
+@@ -339,7 +339,7 @@ let add_frame t d b shown i screen =
+   let palette = Screen.indexed screen in
+   if i = 0 then Buffer.add_string b "<g>"
+   else
+-    Fmt.kstr (Buffer.add_string b) "<g transform=\"translate(%d)\">"
++    Fmt.kstr (fun x -> Buffer.add_string b x) "<g transform=\"translate(%d)\">"
+       (i * t.cols * t.cell_width);
+   Array.iteri
+     (fun r row ->
+@@ -347,7 +347,7 @@ let add_frame t d b shown i screen =
+       | None -> shown.(r) <- None
+       | Some id ->
+           shown.(r) <- Some (row, id);
+-          Fmt.kstr (Buffer.add_string b) "<use href=\"#%s\" y=\"%d\"/>" id
++          Fmt.kstr (fun x -> Buffer.add_string b x) "<use href=\"#%s\" y=\"%d\"/>" id
+             (r * t.cell_height))
+     (Screen.rows screen);
+   Option.iter (add_cursor t b screen) (Screen.cursor screen);
+@@ -382,7 +382,7 @@ let percent ~duration ms =
+ 
+ (* One class each, with no combinator: a rule must also match inside the shadow
+    tree of a [use], which holds no ancestor of the referenced row. *)
+-let rule b cls decl = Fmt.kstr (Buffer.add_string b) ".%s%s{%s}" ns cls decl
++let rule b cls decl = Fmt.kstr (fun x -> Buffer.add_string b x) ".%s%s{%s}" ns cls decl
+ 
+ let reduced b f =
+   Buffer.add_string b "@media (prefers-reduced-motion:reduce){";
+@@ -415,15 +415,15 @@ let add_frames t b ~duration frames =
+         (int_of_float (Float.round (float t.loop_offset /. t.speed)))
+   in
+   rule b "s" (Fmt.str "animation:%ss %dms steps(1,end) infinite%s" ns ms delay);
+-  Fmt.kstr (Buffer.add_string b) "@keyframes %ss{" ns;
++  Fmt.kstr (fun x -> Buffer.add_string b x) "@keyframes %ss{" ns;
+   List.iteri
+     (fun i (time, _) ->
+-      Fmt.kstr (Buffer.add_string b) "%s{transform:translateX(%dpx)}"
++      Fmt.kstr (fun x -> Buffer.add_string b x) "%s{transform:translateX(%dpx)}"
+         (percent ~duration time)
+         (-i * t.cols * t.cell_width))
+     frames;
+   let last = -(List.length frames - 1) * t.cols * t.cell_width in
+-  Fmt.kstr (Buffer.add_string b) "100%%{transform:translateX(%dpx)}}" last;
++  Fmt.kstr (fun x -> Buffer.add_string b x) "100%%{transform:translateX(%dpx)}}" last;
+   reduced b (fun () ->
+       rule b "s" (Fmt.str "animation:none;transform:translateX(%dpx)" last))
+ 
+@@ -433,7 +433,7 @@ let add_style t b ~duration frames =
+   List.iter (fun (selector, decl) -> rule b selector decl) attributes;
+   if t.blink then (
+     rule b "k" (Fmt.str "animation:%sb 1.2s step-end infinite" ns);
+-    Fmt.kstr (Buffer.add_string b) "@keyframes %sb{50%%{opacity:0}}" ns;
++    Fmt.kstr (fun x -> Buffer.add_string b x) "@keyframes %sb{50%%{opacity:0}}" ns;
+     reduced b (fun () -> rule b "k" "animation:none"));
+   (match frames with [] | [ _ ] -> () | _ -> add_frames t b ~duration frames);
+   Buffer.add_string b "</style>"
+@@ -442,7 +442,7 @@ let add_style t b ~duration frames =
+ let add_bar t b bar =
+   let circle ~cx ~cy ~r fill =
+     if r > 0 then
+-      Fmt.kstr (Buffer.add_string b)
++      Fmt.kstr (fun x -> Buffer.add_string b x)
+         "<circle cx=\"%d\" cy=\"%d\" r=\"%d.5\" %s/>" cx cy (r - 1) fill
+   in
+   let width = t.width - (2 * t.margin) in
+@@ -489,7 +489,7 @@ let add_desc b screen =
+   match List.rev (drop_blank (List.rev lines)) with
+   | [] -> ()
+   | lines ->
+-      Fmt.kstr (Buffer.add_string b) "<desc id=\"%sd\">" ns;
++      Fmt.kstr (fun x -> Buffer.add_string b x) "<desc id=\"%sd\">" ns;
+       List.iteri
+         (fun i line ->
+           if i > 0 then Buffer.add_char b '\n';
+@@ -501,11 +501,11 @@ let add_margin t b =
+   if t.margin > 0 then
+     match t.margin_fill with
+     | Colour c ->
+-        Fmt.kstr (Buffer.add_string b)
++        Fmt.kstr (fun x -> Buffer.add_string b x)
+           "<rect width=\"%d\" height=\"%d\" fill=\"%s\"/>" t.width t.height
+           (hex c)
+     | Image uri ->
+-        Fmt.kstr (Buffer.add_string b)
++        Fmt.kstr (fun x -> Buffer.add_string b x)
+           "<image width=\"%d\" height=\"%d\" preserveAspectRatio=\"none\" \
+            href=\"%s\"/>"
+           t.width t.height uri
+@@ -538,7 +538,7 @@ let image t ~duration frames =
+   in
+   let strip = Buffer.create 65536 in
+   add_strip t d strip frames;
+-  Fmt.kstr (Buffer.add_string b)
++  Fmt.kstr (fun x -> Buffer.add_string b x)
+     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\" \
+      viewBox=\"0 0 %d %d\" fill=\"%s\" font-family=\""
+     t.width t.height t.width t.height (hex t.palette.foreground);
+@@ -547,7 +547,7 @@ let image t ~duration frames =
+   (match List.rev frames with
+   | (_, screen) :: _ -> add_desc desc screen
+   | [] -> ());
+-  Fmt.kstr (Buffer.add_string b)
++  Fmt.kstr (fun x -> Buffer.add_string b x)
+     "\" font-size=\"%d\" xml:space=\"preserve\" role=\"img\" \
+      aria-labelledby=\"%st\"%s><title id=\"%st\">Terminal recording</title>"
+     t.font_size ns
+@@ -557,7 +557,7 @@ let image t ~duration frames =
+   Buffer.add_buffer b desc;
+   add_style t b ~duration frames;
+   add_margin t b;
+-  Fmt.kstr (Buffer.add_string b)
++  Fmt.kstr (fun x -> Buffer.add_string b x)
+     "<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\" rx=\"%d\" fill=\"%s\"/>"
+     t.margin t.margin
+     (t.width - (2 * t.margin))
+@@ -568,7 +568,7 @@ let image t ~duration frames =
+   add_cursor_defs t b;
+   Buffer.add_buffer b d.defs;
+   Buffer.add_string b "</defs>";
+-  Fmt.kstr (Buffer.add_string b)
++  Fmt.kstr (fun x -> Buffer.add_string b x)
+     "<svg x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"><g class=\"%ss\">" t.x
+     t.y (t.cols * t.cell_width) (t.rows * t.cell_height) ns;
+   Buffer.add_buffer b strip;

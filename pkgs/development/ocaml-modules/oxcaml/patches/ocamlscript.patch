@@ -1,0 +1,32 @@
+--- a/OCamlMakefile
++++ b/OCamlMakefile
+@@ -929,22 +929,25 @@ else
+   endif
+ endif
+ 
++# OxCaml records the pack in interfaces too.
++INTF_PACKFLAG = $(if $(PACK_LIB),$(OCAMLBCFLAGS))
++
+ .mli.cmi: $(EXTRADEPS)
+ 			$(QUIET)pp=`sed -n -e '/^#/d' -e 's/(\*pp \([^*]*\) \*)/\1/p;q' $<`; \
+ 			if [ -z "$$pp" ]; then \
+ 			  echo $(REAL_OCAMLFIND) $(INTF_OCAMLC) $(OCAML_FIND_PACKAGES) \
+ 				-c $(THREAD_FLAG) $(ANNOT_FLAG) \
+-				$(OCAMLFLAGS) $(INCFLAGS) $<; \
++				$(OCAMLFLAGS) $(INTF_PACKFLAG) $(INCFLAGS) $<; \
+ 			  $(REAL_OCAMLFIND) $(INTF_OCAMLC) $(OCAML_FIND_PACKAGES) \
+ 				-c $(THREAD_FLAG) $(ANNOT_FLAG) \
+-				$(OCAMLFLAGS) $(INCFLAGS) $<; \
++				$(OCAMLFLAGS) $(INTF_PACKFLAG) $(INCFLAGS) $<; \
+ 			else \
+ 			    echo $(REAL_OCAMLFIND) $(INTF_OCAMLC) $(OCAML_FIND_PACKAGES) \
+ 				-c -pp \"$$pp $(PPFLAGS)\" $(THREAD_FLAG) $(ANNOT_FLAG) \
+-				$(OCAMLFLAGS) $(INCFLAGS) $<; \
++				$(OCAMLFLAGS) $(INTF_PACKFLAG) $(INCFLAGS) $<; \
+ 			    $(REAL_OCAMLFIND) $(INTF_OCAMLC) $(OCAML_FIND_PACKAGES) \
+ 				-c -pp "$$pp $(PPFLAGS)" $(THREAD_FLAG) $(ANNOT_FLAG) \
+-				$(OCAMLFLAGS) $(INCFLAGS) $<; \
++				$(OCAMLFLAGS) $(INTF_PACKFLAG) $(INCFLAGS) $<; \
+ 			fi
+ 
+ .ml.cmi .ml.$(EXT_OBJ) .ml.cmx .ml.cmo: $(EXTRADEPS)

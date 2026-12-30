@@ -1,0 +1,121 @@
+--- a/src/ppx/ppx_common.ml
++++ b/src/ppx/ppx_common.ml
+@@ -54,18 +54,18 @@ let remove_poly c = match c.ptyp_desc with
+   | _ -> c
+ 
+ let remove_expr_constraint e = match e.pexp_desc with
+-  | Pexp_constraint (e, _) -> e
++  | Pexp_constraint (e, _, _) -> e
+   | _ -> e
+ 
+ let remove_pat_constraint p = match p.ppat_desc with
+-  | Ppat_constraint (p, _) -> p
++  | Ppat_constraint (p, _, _) -> p
+   | _ -> p
+ 
+ let rec get_list_expr ?(acc=[]) e = match e.pexp_desc with
+   | Pexp_construct ({txt=Lident "None"; _}, None) -> None
+   | Pexp_construct ({txt=Lident "Some"; _}, Some e) -> get_list_expr ~acc e
+   | Pexp_construct ({txt=Lident "[]"; _}, None) -> Some (List.rev acc)
+-  | Pexp_construct ({txt=Lident "::"; _}, Some {pexp_desc=Pexp_tuple [e1; e2]; _}) ->
++  | Pexp_construct ({txt=Lident "::"; _}, Some {pexp_desc=Pexp_tuple [None, e1; None, e2]; _}) ->
+     get_list_expr ~acc:(e1 :: acc) e2
+   | _ -> None
+ 
+@@ -390,8 +390,8 @@ let param_options ~typ ~id ?kind ?schema ?destruct ?construct ?json_kind e = mat
+ let param_value vb =
+   let loc = vb.pvb_loc in
+   let t = match vb with
+-    | { pvb_expr={pexp_desc=Pexp_constraint (_, t); _}; _}
+-    | { pvb_pat={ppat_desc=Ppat_constraint (_, t); _}; _} -> remove_poly t
++    | { pvb_expr={pexp_desc=Pexp_constraint (_, Some t, _); _}; _}
++    | { pvb_pat={ppat_desc=Ppat_constraint (_, Some t, _); _}; _} -> remove_poly t
+     | { pvb_constraint = Some Pvc_constraint { typ; _ }; _ } [@if ast_version >= 502] ->
+       remove_poly typ
+     | _ -> [%type: string] in
+@@ -484,7 +484,7 @@ let get_ref_name e =
+     Some (Option.value ~default:"header_security" @@ search_record "ref_name" l)
+   | Pexp_variant ("Query", Some {pexp_desc=Pexp_record (l, None); _}) ->
+     Some (Option.value ~default:"query_security" @@ search_record "ref_name" l)
+-  | Pexp_variant ("Cookie", Some {pexp_desc=Pexp_tuple [ {pexp_desc=Pexp_record (l, None); _}; _ ]; _}) ->
++  | Pexp_variant ("Cookie", Some {pexp_desc=Pexp_tuple [ _, {pexp_desc=Pexp_record (l, None); _}; _ ]; _}) ->
+     Some (Option.value ~default:"cookie_security" @@ search_record "ref_name" l)
+   | Pexp_variant ("Basic", _) -> Some "basic"
+   | Pexp_variant ("Bearer", _) -> Some "bearer"
+@@ -523,7 +523,7 @@ let rec get_ident_list_expr ?(acc=[]) e = match e.pexp_desc with
+   | Pexp_construct ({txt=Lident "None"; _}, None) -> None
+   | Pexp_construct ({txt=Lident "Some"; _}, Some e) -> get_ident_list_expr ~acc e
+   | Pexp_construct ({txt=Lident "[]"; _}, None) -> Some (List.rev acc)
+-  | Pexp_construct ({txt=Lident "::"; _}, Some {pexp_desc=Pexp_tuple [{pexp_desc=Pexp_ident {txt; _}; _}; e2]; _}) ->
++  | Pexp_construct ({txt=Lident "::"; _}, Some {pexp_desc=Pexp_tuple [_, {pexp_desc=Pexp_ident {txt; _}; _}; _, e2]; _}) ->
+     get_ident_list_expr ~acc:((Longident.last_exn txt) :: acc) e2
+   | _ -> None
+ 
+@@ -698,7 +698,7 @@ let rec find_req_pattern_ext p =
+   match p.ppat_desc with
+   | Ppat_extension ({txt="req"; loc}, PStr []) -> Some (pvar ~loc "_req", None)
+   | Ppat_extension ({txt="req"; loc}, PStr [ {pstr_desc=Pstr_eval ({pexp_desc=Pexp_ident {txt=Lident p; _}; _}, _); _} ]) -> Some (pvar ~loc "_req", Some p)
+-  | Ppat_tuple [ p1; p2 ] ->
++  | Ppat_tuple ([ None, p1; None, p2 ], Closed) ->
+     begin match find_req_pattern_ext p1 with
+       | None -> None
+       | Some (p, id) -> Some (ppat_tuple ~loc:p.ppat_loc [p; p2], id)
+@@ -1009,9 +1009,9 @@ let transform ?kind () =
+                   acc, Some (set_global_base vb.pvb_expr)
+                 | Ppat_var {txt="headers"; _} ->
+                   set_global_headers vb.pvb_expr; acc, base
+-                | Ppat_constraint ({ppat_desc = Ppat_var {txt="errors"; _}; _}, typ) ->
++                | Ppat_constraint ({ppat_desc = Ppat_var {txt="errors"; _}; _}, Some typ, _) ->
+                   set_global_errors ~typ [%expr errors]; acc @ [ { vb with pvb_pat = [%pat? errors]; pvb_expr=remove_expr_constraint vb.pvb_expr } ], base
+-                | Ppat_constraint ({ppat_desc = Ppat_var {txt="security"; _}; _}, typ) ->
++                | Ppat_constraint ({ppat_desc = Ppat_var {txt="security"; _}; _}, Some typ, _) ->
+                   Option.iter (security_list "security") @@ get_list_expr (remove_expr_constraint vb.pvb_expr);
+                   set_global_security ~typ [%expr security]; acc @ [ { vb with pvb_pat = [%pat? security]; pvb_expr=remove_expr_constraint vb.pvb_expr } ], base
+                 | _ -> acc, base) ([], None) l in
+@@ -1109,7 +1109,7 @@ let transform ?kind () =
+         server_aux e
+       | Pexp_extension (({txt=meth; loc}, PStr [ {
+           pstr_desc = Pstr_eval ({
+-              pexp_desc=Pexp_let (_, [ { pvb_expr; pvb_pat= {ppat_desc=Ppat_var {txt=name; _}; _}; _} ], e); _}, _); _} ])) when List.mem meth methods ->
++              pexp_desc=Pexp_let (_, _, [ { pvb_expr; pvb_pat= {ppat_desc=Ppat_var {txt=name; _}; _}; _} ], e); _}, _); _} ])) when List.mem meth methods ->
+         let options = { (default_options loc) with register = [%expr false] } in
+         let name, options, pat, expr = service_expr ~name ~options ~meth ~loc @@ PStr [ pstr_eval ~loc pvb_expr [] ] in
+         let e_after = self#expression e in
+--- a/src/ppx/ppx_deriving_err_case.ml
++++ b/src/ppx/ppx_deriving_err_case.ml
+@@ -196,9 +196,9 @@ let transform =
+       | Pstr_extension (({txt="err_case"; _}, PStr [{pstr_desc=Pstr_value (_, l); pstr_loc=loc; _}]), _) ->
+         let l, debug = List.fold_left (fun (acc, acc_debug) vb ->
+             let typ, e, pat = match vb with
+-              | {pvb_expr={pexp_desc=Pexp_constraint (e, typ); _}; pvb_pat={ppat_desc=(Ppat_constraint ({ppat_desc=p; _}, _) | p); _}; _} ->
++              | {pvb_expr={pexp_desc=Pexp_constraint (e, Some typ, _); _}; pvb_pat={ppat_desc=(Ppat_constraint ({ppat_desc=p; _}, _, _) | p); _}; _} ->
+                 remove_poly typ, e, { vb.pvb_pat with ppat_desc=p }
+-              | {pvb_expr; pvb_pat={ppat_desc=Ppat_constraint (p, typ); _}; _} ->
++              | {pvb_expr; pvb_pat={ppat_desc=Ppat_constraint (p, Some typ, _); _}; _} ->
+                 remove_poly typ, pvb_expr, p
+               | {pvb_expr; pvb_pat; pvb_constraint=Some Pvc_constraint { typ; _ }; _} [@if ast_version >=502] ->
+                 remove_poly typ, pvb_expr, pvb_pat
+--- a/src/ppx/ppxlib_optcomp.ml
++++ b/src/ppx/ppxlib_optcomp.ml
+@@ -11,7 +11,8 @@ let keep attrs =
+     let f = match cmp with
+       | "=" -> (=) | ">" -> (>) | ">=" -> (>=) | "<" -> (<) | "<=" -> (<=)
+       | "<>" -> (<>) | _ -> (fun _ _ -> true) in
+-    f Selected_ast.version (int_of_string v)
++    (* With OxCaml, ppxlib's AST is 5.4's, but reports 4.14. *)
++    f 504 (int_of_string v)
+   | _ -> true
+ 
+ let rec filter_pattern = function
+@@ -44,9 +45,9 @@ let transform = object inherit Ast_traverse.map as super
+ 
+   method! expression e =
+     match e.pexp_desc with
+-    | Pexp_let (flag, l, end_) ->
++    | Pexp_let (mut, flag, l, end_) ->
+       let l = List.filter (fun vb -> keep vb.pvb_attributes) l in
+-      let e = match l with [] -> end_ | _ -> { e with pexp_desc = Pexp_let (flag, l, end_) } in
++      let e = match l with [] -> end_ | _ -> { e with pexp_desc = Pexp_let (mut, flag, l, end_) } in
+       super#expression e
+     | _ -> super#expression e
+ end

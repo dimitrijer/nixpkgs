@@ -1,0 +1,57 @@
+--- a/src/ppx_rpc.ml
++++ b/src/ppx_rpc.ml
+@@ -125,7 +125,7 @@ let rec collect_params l expr =
+         | [] ->
+             let (l, has_unit), typ = collect_params l expr' in
+             let typ =
+-              match typ, constraint_ with
++              match typ, constraint_.ret_type_constraint with
+               | Some _, _ -> typ
+               | None, Some (Pconstraint cstr) -> extract_lwt_t cstr
+               | None, _ -> None
+@@ -145,7 +145,7 @@ let rec collect_params l expr =
+           | Pparam_newtype _ -> loop l rest)
+       in
+       loop l params
+-  | Pexp_constraint (e, _) ->
++  | Pexp_constraint (e, _, _) ->
+       let (l, has_unit), typ = collect_params l e in
+       let typ = if typ = None then extract_lwt_t_expr expr else typ in
+       (l, has_unit), typ
+@@ -154,6 +154,9 @@ let rec collect_params l expr =
+ let mk_function_param ?(loc = Location.none) ?(label = Nolabel) ?defexpr pat =
+   {pparam_loc = loc; pparam_desc = Pparam_val (label, defexpr, pat)}
+ 
++let no_constraint =
++  {mode_annotations = []; ret_mode_annotations = []; ret_type_constraint = None}
++
+ let make_fun loc (params, has_unit_arg) body =
+   let params =
+     List.fold_right
+@@ -162,7 +165,7 @@ let make_fun loc (params, has_unit_arg) body =
+       params
+       (if has_unit_arg then [mk_function_param [%pat? ()]] else [])
+   in
+-  Exp.mk ~loc (Pexp_function (params, None, Pfunction_body body))
++  Exp.mk ~loc (Pexp_function (params, no_constraint, Pfunction_body body))
+ 
+ let build_params loc (params, has_unit) =
+   List.map (fun (label, x, _) -> label, ident x) params
+@@ -305,7 +308,7 @@ let rec check_myid expr =
+   | [%expr ([%e? e] : [%t? t])] ->
+       let kind, new_e = check_myid e in
+       if kind <> `None
+-      then kind, {expr with pexp_desc = Pexp_constraint (new_e, t)}
++      then kind, {expr with pexp_desc = Pexp_constraint (new_e, Some t, [])}
+       else `None, expr
+   | _ -> `None, expr
+ 
+@@ -342,7 +345,7 @@ let extension_impl ~legacy ~loc ~path:_ ~return_typ_hint fun_name expr =
+ 
+ let rec return_type_of_arrow ty =
+   match ty.ptyp_desc with
+-  | Ptyp_arrow (_, _, ret) -> return_type_of_arrow ret
++  | Ptyp_arrow (_, _, ret, _, _) -> return_type_of_arrow ret
+   | _ -> ty
+ 
+ let lwt_return_type constraint_opt =

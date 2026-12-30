@@ -1,0 +1,11 @@
+--- a/packages/matrix/lib/terminal/caps.ml
++++ b/packages/matrix/lib/terminal/caps.ml
+@@ -399,7 +399,7 @@ let derive ev =
+   let direct_term = String.ends_with ~suffix:"-direct" env.term in
+   let mux = reported_multiplexer ev in
+   let mode m = Option.map supported (List.assoc_opt m ev.modes) in
+-  let sixel = first [ Option.map (List.mem 4) ev.attributes ] d.sixel in
++  let sixel = first [ Option.map (fun x -> List.mem 4 x) ev.attributes ] d.sixel in
+   let kitty_graphics =
+     first
+       [ when_ env.vhs false; ev.graphics; when_ (is "kitty") true ]

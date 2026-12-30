@@ -1,0 +1,20 @@
+--- a/src/ocaml_monadic_ppx.ml
++++ b/src/ocaml_monadic_ppx.ml
+@@ -3,7 +3,7 @@ open Ppxlib
+ let bind_expand ~ctxt:_ expr =
+   let loc = expr.pexp_loc in
+   match expr.pexp_desc with
+-  | Pexp_let (Nonrecursive, value_bindings, body) ->
++  | Pexp_let (Immutable, Nonrecursive, value_bindings, body) ->
+       (* This is a let%bind expression!  It's of the form
+                    let%bind $p1 = $e1 and ... and $pn = $en in $e0
+                  and we want it to take the form
+@@ -49,7 +49,7 @@ let bind_expand ~ctxt:_ expr =
+ let orzero_expand ~ctxt:_ expr =
+   let loc = expr.pexp_loc in
+   match expr.pexp_desc with
+-  | Pexp_let (Nonrecursive, value_bindings, body) ->
++  | Pexp_let (Immutable, Nonrecursive, value_bindings, body) ->
+       (* This is a let%orzero expression.  It's of the form
+            let%orzero $p1 = $e1 and ... and $pn = $en in $e0
+          and we want it to take the form

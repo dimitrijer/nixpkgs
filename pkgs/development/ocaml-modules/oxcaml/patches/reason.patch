@@ -1,0 +1,1792 @@
+--- a/src/reason-parser/reason_heuristics.ml
++++ b/src/reason-parser/reason_heuristics.ml
+@@ -3,7 +3,7 @@ open Ppxlib
+ let is_punned_labelled_expression e lbl =
+   match e.pexp_desc with
+   | Pexp_ident { txt; _ }
+-  | Pexp_constraint ({ pexp_desc = Pexp_ident { txt; _ }; _ }, _)
++  | Pexp_constraint ({ pexp_desc = Pexp_ident { txt; _ }; _ }, _, _)
+   | Pexp_coerce ({ pexp_desc = Pexp_ident { txt; _ }; _ }, _, _) ->
+     Reason_syntax_util.parse_lid lbl = txt
+   | _ -> false
+--- /dev/null
++++ b/src/reason-parser/reason_oxcaml_outcometree.ml
+@@ -0,0 +1,257 @@
++(* Converts OxCaml's [Outcometree] to OCaml 5.4's, which [Reason_omp] can
++   migrate. Modes and kinds are dropped: Reason has no syntax for them. *)
++
++module From = Outcometree
++module To = Reason_omp.Ast_54.Outcometree
++module To_asttypes = Reason_omp.Ast_54.Asttypes
++
++let unsupported what = To.Otyp_stuff ("<" ^ what ^ ">")
++
++let rec out_ident : From.out_ident -> To.out_ident = function
++  | Oide_apply (a, b) -> Oide_apply (out_ident a, out_ident b)
++  | Oide_dot (a, s) -> Oide_dot (out_ident a, s)
++  | Oide_ident { printed_name } -> Oide_ident { printed_name }
++  | Oide_hash a -> hash (out_ident a)
++
++(* [t#], the unboxed version of [t] *)
++and hash : To.out_ident -> To.out_ident = function
++  | Oide_ident { printed_name } ->
++    Oide_ident { printed_name = printed_name ^ "#" }
++  | Oide_dot (a, s) -> Oide_dot (a, s ^ "#")
++  | Oide_apply _ as a -> a
++
++let arg_label : From.arg_label -> To_asttypes.arg_label = function
++  | Nolabel -> Nolabel
++  | Labelled s -> Labelled s
++  | Optional s -> Optional s
++
++let mutable_flag : Asttypes.mutable_flag -> To_asttypes.mutable_flag = function
++  | Immutable -> Immutable
++  | Mutable -> Mutable
++
++let private_flag : Asttypes.private_flag -> To_asttypes.private_flag = function
++  | Private -> Private
++  | Public -> Public
++
++let variance : Asttypes.variance -> To_asttypes.variance = function
++  | Covariant -> Covariant
++  | Contravariant -> Contravariant
++  | NoVariance -> NoVariance
++  | Bivariant -> Bivariant
++
++let injectivity : Asttypes.injectivity -> To_asttypes.injectivity = function
++  | Injective -> Injective
++  | NoInjectivity -> NoInjectivity
++
++let out_attribute ({ oattr_name } : From.out_attribute) : To.out_attribute =
++  { oattr_name }
++
++let rec out_value : From.out_value -> To.out_value = function
++  | Oval_array (l, m) -> Oval_array (List.map ~f:out_value l, mutable_flag m)
++  | Oval_char c -> Oval_char c
++  | Oval_constr (i, l) -> Oval_constr (out_ident i, List.map ~f:out_value l)
++  | Oval_ellipsis -> Oval_ellipsis
++  | Oval_float f -> Oval_float f
++  | Oval_float32 _ -> Oval_stuff "<float32>"
++  | Oval_int i | Oval_int8 i | Oval_int16 i -> Oval_int i
++  | Oval_int32 i -> Oval_int32 i
++  | Oval_int64 i -> Oval_int64 i
++  | Oval_nativeint i -> Oval_nativeint i
++  | Oval_list l -> Oval_list (List.map ~f:out_value l)
++  | Oval_printer f -> Oval_printer f
++  | Oval_record l | Oval_record_unboxed_product l ->
++    Oval_record (List.map ~f:(fun (i, v) -> out_ident i, out_value v) l)
++  | Oval_string (s, n, Ostr_string) -> Oval_string (s, n, Ostr_string)
++  | Oval_string (s, n, Ostr_bytes) -> Oval_string (s, n, Ostr_bytes)
++  | Oval_stuff s -> Oval_stuff s
++  | Oval_tuple l | Oval_unboxed_tuple l ->
++    Oval_tuple (List.map ~f:(fun (l, v) -> l, out_value v) l)
++  | Oval_variant (s, v) -> Oval_variant (s, Option.map out_value v)
++  | Oval_lazy v -> Oval_lazy (out_value v)
++  | Oval_floatarray a -> Oval_floatarray a
++
++let out_type_param ({ ot_non_gen; ot_name; ot_variance = v, i; _ } :
++                     From.out_type_param) : To.out_type_param =
++  { ot_non_gen; ot_name; ot_variance = variance v, injectivity i }
++
++let rec out_type : From.out_type -> To.out_type = function
++  | Otyp_abstract -> Otyp_abstract
++  | Otyp_open -> Otyp_open
++  | Otyp_alias { non_gen; aliased; alias } ->
++    Otyp_alias { non_gen; aliased = out_type aliased; alias }
++  | Otyp_arrow (l, _, a, b) -> Otyp_arrow (arg_label l, out_type a, out_type b)
++  | Otyp_class (i, l) -> Otyp_class (out_ident i, List.map ~f:out_type l)
++  | Otyp_constr (i, l) -> Otyp_constr (out_ident i, List.map ~f:out_type l)
++  | Otyp_manifest (a, b) -> Otyp_manifest (out_type a, out_type b)
++  | Otyp_object { fields; open_row } ->
++    Otyp_object
++      { fields = List.map ~f:(fun (s, t) -> s, out_type t) fields; open_row }
++  | Otyp_record l | Otyp_record_unboxed_product l ->
++    Otyp_record (List.map ~f:out_label l)
++  | Otyp_stuff s -> Otyp_stuff s
++  | Otyp_sum l -> Otyp_sum (List.map ~f:out_constructor l)
++  | Otyp_tuple l | Otyp_unboxed_tuple l ->
++    Otyp_tuple (List.map ~f:(fun (l, t) -> l, out_type t) l)
++  | Otyp_var (b, s) -> Otyp_var (b, s)
++  | Otyp_variant (v, b, l) -> Otyp_variant (out_variant v, b, l)
++  | Otyp_poly ([], t) -> out_type t
++  | Otyp_poly (vars, t) -> Otyp_poly (List.map ~f:fst vars, out_type t)
++  | Otyp_repr (_, t) | Otyp_newlayout (_, t) -> out_type t
++  | Otyp_module { opack_path; opack_cstrs } ->
++    Otyp_module
++      { opack_path = out_ident opack_path
++      ; opack_cstrs = List.map ~f:(fun (s, t) -> s, out_type t) opack_cstrs
++      }
++  | Otyp_attribute (t, a) -> Otyp_attribute (out_type t, out_attribute a)
++  | Otyp_mod (t, _) | Otyp_jkind_annot (t, _) | Otyp_ret (_, t) -> out_type t
++  | Otyp_quote _ -> unsupported "quoted type"
++  | Otyp_splice _ -> unsupported "spliced type"
++  | Otyp_of_kind _ -> unsupported "type of kind"
++
++and out_label ({ olab_name; olab_mut; olab_type; _ } : From.out_label)
++  : To.out_label
++  =
++  let olab_mut, olab_atomic =
++    match olab_mut with
++    | Om_immutable -> To_asttypes.Immutable, To_asttypes.Nonatomic
++    | Om_mutable (_, Nonatomic) -> Mutable, Nonatomic
++    | Om_mutable (_, Atomic) -> Mutable, Atomic
++  in
++  { olab_name; olab_mut; olab_atomic; olab_type = out_type olab_type }
++
++and out_constructor
++      ({ ocstr_name; ocstr_args; ocstr_return_type; _ } : From.out_constructor)
++  : To.out_constructor
++  =
++  { ocstr_name
++  ; ocstr_args = List.map ~f:(fun (t, _) -> out_type t) ocstr_args
++  ; ocstr_return_type = Option.map (fun (_, t) -> out_type t) ocstr_return_type
++  }
++
++and out_variant : From.out_variant -> To.out_variant = function
++  | Ovar_fields l ->
++    Ovar_fields (List.map ~f:(fun (s, b, l) -> s, b, List.map ~f:out_type l) l)
++  | Ovar_typ t -> Ovar_typ (out_type t)
++
++let rec out_class_type : From.out_class_type -> To.out_class_type = function
++  | Octy_constr (i, l) -> Octy_constr (out_ident i, List.map ~f:out_type l)
++  | Octy_arrow (l, t, c) ->
++    Octy_arrow (arg_label l, out_type t, out_class_type c)
++  | Octy_signature (t, l) ->
++    Octy_signature (Option.map out_type t, List.map ~f:out_class_sig_item l)
++
++and out_class_sig_item : From.out_class_sig_item -> To.out_class_sig_item =
++  function
++  | Ocsg_constraint (a, b) -> Ocsg_constraint (out_type a, out_type b)
++  | Ocsg_method (s, a, b, t) -> Ocsg_method (s, a, b, out_type t)
++  | Ocsg_value (s, a, b, t) -> Ocsg_value (s, a, b, out_type t)
++
++let out_rec_status : From.out_rec_status -> To.out_rec_status = function
++  | Orec_not -> Orec_not
++  | Orec_first -> Orec_first
++  | Orec_next -> Orec_next
++
++let out_ext_status : From.out_ext_status -> To.out_ext_status = function
++  | Oext_first -> Oext_first
++  | Oext_next -> Oext_next
++  | Oext_exception -> Oext_exception
++
++let out_type_decl
++      ({ otype_name
++       ; otype_params
++       ; otype_type
++       ; otype_private
++       ; otype_unboxed
++       ; otype_cstrs
++       ; _
++       } :
++        From.out_type_decl) : To.out_type_decl
++  =
++  { otype_name
++  ; otype_params = List.map ~f:out_type_param otype_params
++  ; otype_type = out_type otype_type
++  ; otype_private = private_flag otype_private
++  ; otype_immediate = Unknown
++  ; otype_unboxed
++  ; otype_cstrs = List.map ~f:(fun (a, b) -> out_type a, out_type b) otype_cstrs
++  }
++
++let out_extension_constructor
++      ({ oext_name
++       ; oext_type_name
++       ; oext_type_params
++       ; oext_args
++       ; oext_ret_type
++       ; oext_private
++       } :
++        From.out_extension_constructor) : To.out_extension_constructor
++  =
++  { oext_name
++  ; oext_type_name
++  ; oext_type_params
++  ; oext_args = List.map ~f:(fun (t, _) -> out_type t) oext_args
++  ; oext_ret_type = Option.map (fun (_, t) -> out_type t) oext_ret_type
++  ; oext_private = private_flag oext_private
++  }
++
++let out_type_extension
++      ({ otyext_name; otyext_params; otyext_constructors; otyext_private } :
++        From.out_type_extension) : To.out_type_extension
++  =
++  { otyext_name
++  ; otyext_params
++  ; otyext_constructors = List.map ~f:out_constructor otyext_constructors
++  ; otyext_private = private_flag otyext_private
++  }
++
++let out_val_decl
++      ({ oval_name; oval_type; oval_prims; oval_attributes; _ } :
++        From.out_val_decl) : To.out_val_decl
++  =
++  { oval_name
++  ; oval_type = out_type oval_type
++  ; oval_prims
++  ; oval_attributes = List.map ~f:out_attribute oval_attributes
++  }
++
++let rec out_module_type : From.out_module_type -> To.out_module_type = function
++  | Omty_abstract -> Omty_abstract
++  | Omty_functor (arg, res, _) ->
++    Omty_functor
++      ( Option.map (fun (name, arg, _) -> name, out_module_type arg) arg
++      , out_module_type res )
++  | Omty_ident i -> Omty_ident (out_ident i)
++  | Omty_signature l -> Omty_signature (List.map ~f:out_sig_item l)
++  | Omty_alias i -> Omty_alias (out_ident i)
++  | Omty_strengthen (t, _, _) -> out_module_type t
++
++and out_sig_item : From.out_sig_item -> To.out_sig_item = function
++  | Osig_class (b, s, ps, c, r) ->
++    Osig_class
++      ( b
++      , s
++      , List.map ~f:out_type_param ps
++      , out_class_type c
++      , out_rec_status r )
++  | Osig_class_type (b, s, ps, c, r) ->
++    Osig_class_type
++      ( b
++      , s
++      , List.map ~f:out_type_param ps
++      , out_class_type c
++      , out_rec_status r )
++  | Osig_typext (e, s) ->
++    Osig_typext (out_extension_constructor e, out_ext_status s)
++  | Osig_modtype (s, t) -> Osig_modtype (s, out_module_type t)
++  | Osig_module (s, t, _, r) ->
++    Osig_module (s, out_module_type t, out_rec_status r)
++  | Osig_type (d, r) -> Osig_type (out_type_decl d, out_rec_status r)
++  | Osig_value v -> Osig_value (out_val_decl v)
++  | Osig_jkind _ | Osig_ellipsis -> Osig_ellipsis
++
++let out_phrase : From.out_phrase -> To.out_phrase = function
++  | Ophr_eval (v, t) -> Ophr_eval (out_value v, out_type t)
++  | Ophr_signature l ->
++    Ophr_signature
++      (List.map ~f:(fun (i, v) -> out_sig_item i, Option.map out_value v) l)
++  | Ophr_exception (e, v) -> Ophr_exception (e, out_value v)
+--- a/src/reason-parser/reason_parser.mly
++++ b/src/reason-parser/reason_parser.mly
+@@ -53,6 +53,17 @@ module Location = Ppxlib.Location
+ 
+ open Ppxlib.Asttypes
+ 
++(* OxCaml's version of the AST *)
++let labeled_tuple = Reason_syntax_util.labeled_tuple
++let no_function_constraint = Reason_syntax_util.no_function_constraint
++
++let mksignature ~loc items =
++  { Ppxlib.psg_modalities = []; psg_items = items; psg_loc = loc }
++
++let constructor_args args =
++  List.map ~f:(fun (pca_type: Ppxlib.core_type) ->
++    { Ppxlib.pca_modalities = []; pca_type; pca_loc = pca_type.ptyp_loc }) args
++
+ 
+ let mkloc txt loc =
+   { Location.txt; loc }
+@@ -228,7 +239,7 @@ let mkctf ?(loc=dummy_loc()) ?(ghost=false) d =
+ let may_tuple startp endp = function
+   | []  -> assert false
+   | [x] -> {x with Ppxlib.pexp_loc = mklocation startp endp}
+-  | xs  -> mkexp ~loc:(mklocation startp endp) (Pexp_tuple xs)
++  | xs  -> mkexp ~loc:(mklocation startp endp) (Pexp_tuple (labeled_tuple xs))
+ 
+ (**
+   Make a core_type from a as_loc(LIDENT).
+@@ -340,7 +351,7 @@ let mk_functor_mod args body =
+ 
+ let mk_functor_mty args body =
+   let folder { Location.txt; loc } acc =
+-    mkmty ~loc (Pmty_functor(txt, acc))
++    mkmty ~loc (Pmty_functor(txt, acc, []))
+   in
+   List.fold_right args ~init:body ~f:folder 
+ 
+@@ -374,7 +385,7 @@ let mkpat_constructor_unit consloc loc =
+ 
+ let simple_pattern_list_to_tuple ?(loc=dummy_loc ()) = function
+   | [] -> assert false
+-  | lst -> mkpat ~loc (Ppat_tuple lst)
++  | lst -> mkpat ~loc (Ppat_tuple (labeled_tuple lst, Closed))
+ 
+ let mktailexp_extension loc seq ext_opt =
+   let rec handle_seq = function
+@@ -390,7 +401,7 @@ let mktailexp_extension loc seq ext_opt =
+     | (e1: Ppxlib.expression) :: el ->
+         let exp_el = handle_seq el in
+         let loc = mklocation e1.pexp_loc.loc_start exp_el.pexp_loc.loc_end in
+-        let arg = mkexp ~ghost:true ~loc (Pexp_tuple [e1; exp_el]) in
++        let arg = mkexp ~ghost:true ~loc (Pexp_tuple [None, e1; None, exp_el]) in
+         ghexp_cons arg loc
+   in
+   handle_seq seq
+@@ -409,7 +420,7 @@ let mktailpat_extension loc (seq, ext_opt) =
+   | (p1: Ppxlib.pattern) :: pl ->
+       let pat_pl = handle_seq pl in
+       let loc = mklocation p1.ppat_loc.loc_start pat_pl.ppat_loc.loc_end in
+-      let arg = mkpat ~ghost:true ~loc (Ppat_tuple [p1; pat_pl]) in
++      let arg = mkpat ~ghost:true ~loc (Ppat_tuple ([None, p1; None, pat_pl], Closed)) in
+       ghpat_cons arg loc in
+   handle_seq seq
+ 
+@@ -432,7 +443,7 @@ let mkstrexp ?loc e attrs =
+ 
+ let ghexp_constraint loc e (t1, t2) =
+   match t1, t2 with
+-  | Some t, None -> mkexp ~ghost:true ~loc (Pexp_constraint(e, t))
++  | Some t, None -> mkexp ~ghost:true ~loc (Pexp_constraint(e, Some t, []))
+   | _, Some t -> mkexp ~ghost:true ~loc (Pexp_coerce(e, t1, t))
+   | None, None -> assert false
+ 
+@@ -501,7 +512,7 @@ let mkclass_fun {Location. txt ; loc} (body: Ppxlib.class_expr) =
+ 
+ let mktyp_arrow ({Location.txt = (label, cod); loc}, uncurried) (dom: Ppxlib.core_type) =
+   let loc = mklocation loc.loc_start dom.ptyp_loc.loc_end in
+-  let typ = mktyp ~loc (Ptyp_arrow (label, cod, dom)) in
++  let typ = mktyp ~loc (Ptyp_arrow (label, cod, dom, [], [])) in
+   {typ with ptyp_attributes = (if uncurried then [uncurry_payload loc] else [])}
+ 
+ let mkcty_arrow ({Location.txt = (label, cod); loc}, uncurried) (dom: Ppxlib.class_type) =
+@@ -552,7 +563,7 @@ let process_underscore_application args =
+               { pparam_desc = Pparam_val (Nolabel, None, pattern); pparam_loc = loc }
+             in
+             let innerFun =
+-              mkexp (Pexp_function ([param], None, Pfunction_body innerApply)) ~loc
++              mkexp (Pexp_function ([param], no_function_constraint, Pfunction_body innerApply)) ~loc
+             in
+             (* build `5 |. (__x => doStuff(3, __x, 7))` *)
+             {exp_apply with pexp_desc =
+@@ -562,7 +573,7 @@ let process_underscore_application args =
+           let param : Ppxlib.function_param =
+             { pparam_desc = Pparam_val (Nolabel, None, pattern); pparam_loc = loc }
+           in
+-          mkexp (Pexp_function ([param], None, Pfunction_body exp_apply)) ~loc
++          mkexp (Pexp_function ([param], no_function_constraint, Pfunction_body exp_apply)) ~loc
+         end
+     | None ->
+         exp_apply in
+@@ -686,7 +697,7 @@ let bigarray_get ?(loc=dummy_loc()) arr arg =
+                        [Nolabel, arr; Nolabel, c1; Nolabel, c2; Nolabel, c3]))
+   | coords ->
+       mkexp(Pexp_apply(mkexp ~ghost:true ~loc (Pexp_ident(bigarray_function ~loc "Genarray" "get")),
+-                       [Nolabel, arr; Nolabel, mkexp ~ghost:true ~loc (Pexp_array coords)]))
++                       [Nolabel, arr; Nolabel, mkexp ~ghost:true ~loc (Pexp_array (Mutable, coords))]))
+ 
+ let bigarray_set ?(loc=dummy_loc()) arr arg newval =
+   let set = if !Clflags.unsafe then "unsafe_set" else "set" in
+@@ -703,7 +714,7 @@ let bigarray_set ?(loc=dummy_loc()) arr arg newval =
+   | coords ->
+       mkexp(Pexp_apply(mkexp ~ghost:true ~loc (Pexp_ident(bigarray_function ~loc "Genarray" "set")),
+                        [Nolabel, arr;
+-                        Nolabel, mkexp ~ghost:true ~loc (Pexp_array coords);
++                        Nolabel, mkexp ~ghost:true ~loc (Pexp_array (Mutable, coords));
+                         Nolabel, newval]))
+ 
+ let exp_of_label label =
+@@ -720,15 +731,15 @@ let varify_constructors var_names t =
+   let rec loop (t: Ppxlib.core_type) =
+     let desc =
+       match t.ptyp_desc with
+-      | Ptyp_any -> Ppxlib.Ptyp_any
+-      | Ptyp_var x ->
++      | Ptyp_any jkind -> Ppxlib.Ptyp_any jkind
++      | Ptyp_var (x, jkind) ->
+           check_variable var_names t.ptyp_loc x;
+-          Ptyp_var x
+-      | Ptyp_arrow (label,core_type,core_type') ->
+-          Ptyp_arrow(label, loop core_type, loop core_type')
+-      | Ptyp_tuple lst -> Ptyp_tuple (List.map ~f:loop lst)
++          Ptyp_var (x, jkind)
++      | Ptyp_arrow (label,core_type,core_type',m,m') ->
++          Ptyp_arrow(label, loop core_type, loop core_type', m, m')
++      | Ptyp_tuple lst -> Ptyp_tuple (List.map ~f:(fun (l, t) -> l, loop t) lst)
+       | Ptyp_constr( { txt = Lident s; _ }, []) when List.mem s ~set:var_names ->
+-          Ptyp_var s
++          Ptyp_var (s, None)
+       | Ptyp_constr(longident, lst) ->
+           Ptyp_constr(longident, List.map ~f:loop lst)
+       | Ptyp_object (lst, o) ->
+@@ -742,20 +753,19 @@ let varify_constructors var_names t =
+                  { obj with pof_desc = pof_desc' }) lst, o)
+       | Ptyp_class (longident, lst) ->
+           Ptyp_class (longident, List.map ~f:loop lst)
+-      | Ptyp_alias(core_type, label) ->
+-          check_variable var_names t.ptyp_loc label.txt;
+-          Ptyp_alias(loop core_type, label)
++      | Ptyp_alias(core_type, label, jkind) ->
++          Option.iter (fun label ->
++            check_variable var_names t.ptyp_loc label.txt) label;
++          Ptyp_alias(loop core_type, label, jkind)
+       | Ptyp_variant(row_field_list, flag, lbl_lst_option) ->
+           Ptyp_variant(List.map ~f:loop_row_field row_field_list,
+                        flag, lbl_lst_option)
+       | Ptyp_poly(string_lst, core_type) ->
+-          List.iter ~f:(fun x -> check_variable var_names t.ptyp_loc x.txt) string_lst;
++          List.iter ~f:(fun (x, _) -> check_variable var_names t.ptyp_loc x.txt) string_lst;
+           Ptyp_poly(string_lst, loop core_type)
+       | Ptyp_package(longident,lst) ->
+           Ptyp_package(longident, List.map ~f:(fun (n,typ) -> (n,loop typ) ) lst)
+-      | Ptyp_open (m, c) -> Ptyp_open (m, c)
+-      | Ptyp_extension (s, arg) ->
+-          Ptyp_extension (s, arg)
++      | other -> other
+     in
+     {t with ptyp_desc = desc}
+   and loop_row_field  =
+@@ -771,7 +781,7 @@ let varify_constructors var_names t =
+   loop t
+ 
+ let pexp_newtypes ?loc newtypes exp =
+-  List.fold_right ~f:(fun newtype exp -> mkexp ?loc (Pexp_newtype (newtype, exp)))
++  List.fold_right ~f:(fun newtype exp -> mkexp ?loc (Pexp_newtype (newtype, None, exp)))
+     newtypes ~init:exp
+ 
+ (**
+@@ -780,9 +790,9 @@ let pexp_newtypes ?loc newtypes exp =
+   polymorphic type annotation that uses locally abstract types.
+  *)
+ let wrap_type_annotation newtypes core_type body =
+-  let exp = mkexp(Pexp_constraint(body,core_type)) in
++  let exp = mkexp(Pexp_constraint(body,Some core_type,[])) in
+   let exp = pexp_newtypes newtypes exp in
+-  let typ = mktyp ~ghost:true (Ptyp_poly(newtypes,varify_constructors (List.map ~f:(fun {txt; _} -> txt) newtypes) core_type)) in
++  let typ = mktyp ~ghost:true (Ptyp_poly(List.map ~f:(fun x -> x, None) newtypes,varify_constructors (List.map ~f:(fun {txt; _} -> txt) newtypes) core_type)) in
+   (exp, typ)
+ 
+ 
+@@ -801,7 +811,7 @@ let wrap_sig_ext ~loc body ext =
+   match ext with
+   | None -> body
+   | Some (ext_attrs, ext_id) ->
+-    Ppxlib.Psig_extension ((ext_id, PSig [mksig ~loc body]), ext_attrs)
++    Ppxlib.Psig_extension ((ext_id, PSig (mksignature ~loc [mksig ~loc body])), ext_attrs)
+ 
+ let mk_quotedext ~loc (id, idloc, str, delim) =
+   let exp_id = mkloc id idloc in
+@@ -904,7 +914,7 @@ let reason_mapper = object
+         when Reason_syntax_util.attributes_conflicted "implicit_arity" "explicit_arity" pexp_attributes ->
+          let new_args =
+            match args with
+-             | Some {pexp_desc = Pexp_tuple [sp]; _} -> Some sp
++             | Some {pexp_desc = Pexp_tuple [_, sp]; _} -> Some sp
+              | _ -> args in
+          super#expression
+          { pexp_desc=Pexp_construct(lid, new_args);
+@@ -920,7 +930,7 @@ let reason_mapper = object
+          ppat_attributes; _} when Reason_syntax_util.attributes_conflicted "implicit_arity" "explicit_arity" ppat_attributes ->
+          let new_args =
+            match args with
+-             | Some (x, {ppat_desc = Ppat_tuple [sp]; _}) -> Some (x, sp)
++             | Some (x, {ppat_desc = Ppat_tuple ([_, sp], _); _}) -> Some (x, sp)
+              | _ -> args
+          in
+          super#pattern
+@@ -1460,7 +1470,8 @@ implementation:
+ 
+ interface:
+   signature EOF
+-  { reason_mapper Reason_syntax_util.apply_mapper_to_signature $1 }
++  { reason_mapper Reason_syntax_util.apply_mapper_to_signature
++      (mksignature ~loc:(mklocation $startpos($1) $endpos($1)) $1) }
+ ;
+ 
+ toplevel_phrase: embedded
+@@ -1512,9 +1523,9 @@ as_loc
+   ( LPAREN RPAREN
+     { Ppxlib.Unit }
+   | as_loc(mod_ident) COLON module_type
+-    { Ppxlib.Named ($1, $3) }
++    { Ppxlib.Named ($1, $3, []) }
+   | as_loc(module_type)
+-    { Ppxlib.Named ({ txt = None; loc = $1.loc}, $1.txt) }
++    { Ppxlib.Named ({ txt = None; loc = $1.loc}, $1.txt, []) }
+ ) {$1};
+ 
+ %inline two_or_more_module_parameters_comma_list:
+@@ -1544,13 +1555,13 @@ mark_position_mod
+   ( module_expr
+     { $1 }
+   | module_expr COLON module_type
+-    { mkmod(Pmod_constraint($1, $3)) }
++    { mkmod(Pmod_constraint($1, Some $3, [])) }
+   | VAL expr
+     { mkmod(Pmod_unpack $2) }
+   | VAL expr COLON MODULE? package_type
+     { let loc = mklocation $symbolstartpos $endpos in
+       mkmod (Pmod_unpack(
+-           mkexp ~ghost:true ~loc (Pexp_constraint($2, $5))))
++           mkexp ~ghost:true ~loc (Pexp_constraint($2, Some $5, []))))
+     }
+   | VAL expr COLON MODULE? package_type COLONGREATER MODULE? package_type
+     { let loc = mklocation $symbolstartpos $endpos in
+@@ -1599,7 +1610,7 @@ mark_position_mod
+         | None -> $5
+         | Some mt ->
+           let loc = mklocation $startpos($3) $endpos in
+-          mkmod ~loc (Pmod_constraint($5, mt))
++          mkmod ~loc (Pmod_constraint($5, Some mt, []))
+       in
+       mk_functor_mod $2 me
+     }
+@@ -1803,7 +1814,7 @@ module_binding_body:
+     { mk_functor_mod $1 $2 }
+   | loption(functor_parameters) COLON module_type module_expr_body
+     { let loc = mklocation $startpos($3) $endpos($4) in
+-      mk_functor_mod $1 (mkmod ~loc (Pmod_constraint($4, $3))) }
++      mk_functor_mod $1 (mkmod ~loc (Pmod_constraint($4, Some $3, []))) }
+ ;
+ 
+ and_module_bindings:
+@@ -1833,7 +1844,7 @@ simple_module_type:
+ mark_position_mty
+   ( parenthesized(module_parameter)
+     { match $1.txt with
+-      | Named ({ txt = None; _ }, x) -> x
++      | Named ({ txt = None; _ }, x, _) -> x
+       | _ -> syntax_error_mty $1.loc "Expecting a simple module type"
+     }
+   | module_type_signature { $1 }
+@@ -1847,7 +1858,8 @@ mark_position_mty
+ 
+ module_type_signature:
+   LBRACE signature RBRACE
+-  { mkmty ~loc:(mklocation $startpos $endpos) (Pmty_signature $2) }
++  { let loc = mklocation $startpos $endpos in
++    mkmty ~loc (Pmty_signature (mksignature ~loc $2)) }
+ ;
+ 
+ (*
+@@ -2035,7 +2047,7 @@ signature_item:
+   | open_description { $1 }
+   | item_attributes INCLUDE module_type
+     { let loc = mklocation $symbolstartpos $endpos in
+-      Ppxlib.Psig_include (Ast_helper.Incl.mk $3 ~attrs:$1 ~loc)
++      Ppxlib.Psig_include (Ast_helper.Incl.mk $3 ~attrs:$1 ~loc, [])
+     }
+   | class_descriptions
+     { Psig_class $1 }
+@@ -2468,7 +2480,7 @@ class_sig_body:
+   | class_self_type SEMI class_sig_body_fields
+   { Ast_helper.Csig.mk $1 $3 }
+   | class_sig_body_fields
+-  { Ast_helper.Csig.mk (Ast_helper.Typ.mk ~loc:(mklocation $symbolstartpos $endpos) Ptyp_any) $1 }
++  { Ast_helper.Csig.mk (Ast_helper.Typ.mk ~loc:(mklocation $symbolstartpos $endpos) (Ptyp_any None)) $1 }
+ ;
+ 
+ class_self_type:
+@@ -2751,7 +2763,7 @@ labeled_pattern_constraint:
+       | None -> pat
+       | Some typ ->
+         let loc = mklocation punned.loc.loc_start $endpos in
+-        mkpat ~loc (Ppat_constraint(pat, typ))
++        mkpat ~loc (Ppat_constraint(pat, Some typ, []))
+     }
+ ;
+ 
+@@ -3008,7 +3020,7 @@ mark_position_exp
+    *)
+   | FUN optional_expr_extension match_cases(expr) %prec below_BAR
+     { let loc = mklocation $startpos $endpos in
+-      $2 ~loc (mkexp (Pexp_function ([], None, (Pfunction_cases ($3, loc, []))))) }
++      $2 ~loc (mkexp (Pexp_function ([], no_function_constraint, (Pfunction_cases ($3, loc, []))))) }
+   | SWITCH optional_expr_extension simple_expr_no_constructor
+     LBRACE match_cases(seq_expr(SEMI?)) RBRACE
+     { let loc = mklocation $startpos $endpos in
+@@ -3031,7 +3043,7 @@ mark_position_exp
+   | LPAREN COLONCOLON RPAREN LPAREN expr COMMA expr RPAREN
+     { let loc_colon = mklocation $startpos($2) $endpos($2) in
+       let loc = mklocation $symbolstartpos $endpos in
+-      mkexp_cons loc_colon (mkexp ~ghost:true ~loc (Pexp_tuple[$5;$7])) loc
++      mkexp_cons loc_colon (mkexp ~ghost:true ~loc (Pexp_tuple[None, $5; None, $7])) loc
+     }
+   | E as_loc(infix_operator) expr
+     { let op = match $2.txt with
+@@ -3064,7 +3076,7 @@ mark_position_exp
+       bigarray_set ~loc $1 $2 $4
+     }
+   | as_loc(label) EQUAL expr
+-    { mkexp(Pexp_setinstvar($1, $3)) }
++    { mkexp(Pexp_setvar($1, $3)) }
+   | ASSERT simple_expr
+     { mkexp (Pexp_assert $2) }
+   | LAZY simple_expr
+@@ -3167,7 +3179,7 @@ expr_list_or_seq_expr:
+   | jsx                   { $1 }
+   | simple_expr_direct_argument { $1 }
+   | array_expr_list
+-    { mkexp (Pexp_array $1) }
++    { mkexp (Pexp_array (Mutable, $1)) }
+   (* Not sure why this couldn't have just been below_SHARP (Answer: Being
+    * explicit about needing to wait for "as") *)
+   | as_loc(constr_longident) %prec prec_constant_constructor
+@@ -3221,7 +3233,7 @@ expr_list_or_seq_expr:
+     }
+   | od=open_dot_declaration DOT LBRACKETBAR expr_list BARRBRACKET
+     { let loc = mklocation $symbolstartpos $endpos in
+-      let rec_exp = Ast_helper.Exp.mk ~loc ~attrs:[] (Pexp_array $4) in
++      let rec_exp = Ast_helper.Exp.mk ~loc ~attrs:[] (Pexp_array (Mutable, $4)) in
+       mkexp(Pexp_open(od, rec_exp))
+     }
+   (* Parse Module.[<Component> <div/> </Component>] *)
+@@ -3283,7 +3295,7 @@ simple_expr_no_constructor [@recover.expr default_expr ()]:
+ simple_expr_template_constructor:
+   | as_loc(constr_longident)
+     mark_position_exp
+-      ( non_labeled_argument_list   { mkexp (Pexp_tuple($1)) }
++      ( non_labeled_argument_list   { mkexp (Pexp_tuple(labeled_tuple $1)) }
+       | simple_expr_direct_argument { $1 }
+       )
+     { mkExplicitArityTupleExp (Pexp_construct($1, Some $2))
+@@ -3294,7 +3306,7 @@ simple_expr_template_constructor:
+         { (* only wrap in a tuple if there are more than one arguments *)
+           match $1 with
+           | [x] -> x
+-          | l -> mkexp (Pexp_tuple(l))
++          | l -> mkexp (Pexp_tuple(labeled_tuple l))
+         }
+       | simple_expr_direct_argument { $1 }
+       )
+@@ -3353,7 +3365,7 @@ simple_expr_direct_argument:
+     { mkexp (Pexp_pack $3) }
+   | LPAREN MODULE module_expr COLON package_type RPAREN
+     { let loc = mklocation $symbolstartpos $endpos in
+-      mkexp (Pexp_constraint (mkexp ~ghost:true ~loc (Pexp_pack $3), $5))
++      mkexp (Pexp_constraint (mkexp ~ghost:true ~loc (Pexp_pack $3), Some $5, []))
+     }
+ ;
+ 
+@@ -3484,7 +3496,7 @@ let_binding_body:
+     { ($1, $2, None) }
+   | simple_pattern_ident COLON as_loc(preceded(QUOTE,ident))+ DOT core_type
+       EQUAL mark_position_exp(expr)
+-    { let typ = mktyp ~ghost:true (Ptyp_poly($3, $5)) in
++    { let typ = mktyp ~ghost:true (Ptyp_poly(List.map ~f:(fun x -> x, None) $3, $5)) in
+       ($1, $7, Some (Ppxlib.Pvc_constraint { locally_abstract_univars = []; typ }))
+     }
+   | simple_pattern_ident COLON TYPE as_loc(LIDENT)+ DOT core_type
+@@ -3563,7 +3575,7 @@ letop_binding_body:
+     { (pat, exp) }
+   | pat = simple_pattern COLON typ = core_type EQUAL exp = expr
+     { let loc = mklocation $startpos(pat) $endpos(typ) in
+-      (mkpat ~ghost:true ~loc (Ppat_constraint(pat, typ)), exp) }
++      (mkpat ~ghost:true ~loc (Ppat_constraint(pat, Some typ, [])), exp) }
+   | pat = pattern EQUAL exp = expr
+     { (pat, exp) }
+ ;
+@@ -3874,12 +3886,12 @@ mark_position_pat
+     { syntax_error $2.loc
+         ":: is not supported in Reason, please use [hd, ...tl] instead";
+       let loc = mklocation $symbolstartpos $endpos in
+-      mkpat_cons (mkpat ~ghost:true ~loc (Ppat_tuple[$1;$3])) loc
++      mkpat_cons (mkpat ~ghost:true ~loc (Ppat_tuple([None, $1; None, $3], Closed))) loc
+     }
+ 
+   | LPAREN COLONCOLON RPAREN LPAREN pattern_without_or COMMA pattern_without_or RPAREN
+     { let loc = mklocation $symbolstartpos $endpos in
+-      mkpat_cons (mkpat ~ghost:true ~loc (Ppat_tuple[$5;$7])) loc
++      mkpat_cons (mkpat ~ghost:true ~loc (Ppat_tuple([None, $5; None, $7], Closed))) loc
+     }
+ 
+   | EXCEPTION pattern_without_or %prec prec_constr_appl
+@@ -3944,7 +3956,7 @@ mark_position_pat
+         let loc = mklocation $startpos $endpos in
+         mkpat_constructor_unit loc loc
+       | [hd] -> hd
+-      | _ :: _ -> mkpat (Ppat_tuple $2)
++      | _ :: _ -> mkpat (Ppat_tuple (labeled_tuple $2, Closed))
+     }
+   | LPAREN MODULE as_loc(mod_ident) RPAREN
+     { mkpat(Ppat_unpack($3)) }
+@@ -3991,14 +4003,14 @@ simple_pattern_not_ident_:
+ 
+ %inline array_pattern:
+     LBRACKETBAR loption(terminated(pattern_comma_list,COMMA?)) BARRBRACKET
+-    { mkpat (Ppat_array $2) }
++    { mkpat (Ppat_array (Mutable, $2)) }
+ ;
+ 
+ pattern_optional_constraint:
+ mark_position_pat
+   ( pattern                 { $1 }
+   | pattern COLON core_type
+-    { mkpat(Ppat_constraint($1, $3)) }
++    { mkpat(Ppat_constraint($1, Some $3, [])) }
+   (* If we kill the `let module …` syntax, this can be placed inside pattern.
+    * Allows parsing of
+    *  let foo = (type a, module X: X_t with type t = a) => X.a;
+@@ -4007,7 +4019,7 @@ mark_position_pat
+    * clearly indicates that we're dealing with a Ppat_unpack here.
+    *)
+   | MODULE as_loc(mod_ident) COLON mark_position_typ(preceded(MODULE?, package_type))
+-    { mkpat (Ppat_constraint (mkpat (Ppat_unpack $2), $4)) }
++    { mkpat (Ppat_constraint (mkpat (Ppat_unpack $2), Some $4, [])) }
+   ) {$1};
+ ;
+ 
+@@ -4220,12 +4232,12 @@ type_variables_with_variance:
+ 
+ type_variable_with_variance:
+   embedded
+-  ( QUOTE ident       { (mktyp (Ptyp_var $2) , (NoVariance, NoInjectivity)    ) }
+-  | UNDERSCORE        { (mktyp (Ptyp_any)    , (NoVariance, NoInjectivity)    ) }
+-  | PLUS QUOTE ident  { (mktyp (Ptyp_var $3) , (Covariant, NoInjectivity)    ) }
+-  | PLUS UNDERSCORE   { (mktyp (Ptyp_any)    , (Covariant, NoInjectivity)    ) }
+-  | MINUS QUOTE ident { (mktyp (Ptyp_var $3) , (Contravariant, NoInjectivity)) }
+-  | MINUS UNDERSCORE  { (mktyp Ptyp_any      , (Contravariant, NoInjectivity)) }
++  ( QUOTE ident       { (mktyp (Ptyp_var ($2, None)) , (NoVariance, NoInjectivity)    ) }
++  | UNDERSCORE        { (mktyp (Ptyp_any None)    , (NoVariance, NoInjectivity)    ) }
++  | PLUS QUOTE ident  { (mktyp (Ptyp_var ($3, None)) , (Covariant, NoInjectivity)    ) }
++  | PLUS UNDERSCORE   { (mktyp (Ptyp_any None)    , (Covariant, NoInjectivity)    ) }
++  | MINUS QUOTE ident { (mktyp (Ptyp_var ($3, None)) , (Contravariant, NoInjectivity)) }
++  | MINUS UNDERSCORE  { (mktyp (Ptyp_any None)      , (Contravariant, NoInjectivity)) }
+   )
+   { let (first: Ppxlib.core_type), second = $1 in
+     let ptyp_loc =
+@@ -4245,7 +4257,7 @@ type_variance:
+ 
+ type_variable:
+ mark_position_typ
+-  (QUOTE ident { mktyp (Ptyp_var $2) })
++  (QUOTE ident { mktyp (Ptyp_var ($2, None)) })
+   { $1 };
+ 
+ constructor_declarations:
+@@ -4326,14 +4338,14 @@ constructor_arguments_comma_list:
+ ;
+ 
+ constructor_arguments:
+-  | object_record_type { Pcstr_tuple [$1] }
++  | object_record_type { Pcstr_tuple (constructor_args [$1]) }
+     (* XXX(anmonteiro): parse both parenthesized and non-parenthesized record
+      * declaration for backwards compatibility. This could probably be removed
+      * in a later (major) version if properly documented. *)
+   | record_declaration { Pcstr_record $1 }
+   | parenthesized(record_declaration) { Pcstr_record $1 }
+   | parenthesized(constructor_arguments_comma_list)
+-    { Pcstr_tuple $1 }
++    { Pcstr_tuple (constructor_args $1) }
+ ;
+ 
+ record_label_declaration:
+@@ -4492,7 +4504,7 @@ mark_position_typ
+   ( core_type
+     { $1 }
+   | as_loc(preceded(QUOTE,ident))+ DOT core_type
+-    { mktyp(Ptyp_poly($1, $3)) }
++    { mktyp(Ptyp_poly(List.map ~f:(fun x -> x, None) $1, $3)) }
+   ) {$1};
+ 
+ (**
+@@ -4609,7 +4621,7 @@ mark_position_typ
+     core_type2
+     { $1 }
+   | core_type2 AS QUOTE as_loc(ident)
+-    { mktyp(Ptyp_alias($1, $4)) }
++    { mktyp(Ptyp_alias($1, Some $4, None)) }
+   ) {$1};
+ 
+ (**
+@@ -4646,7 +4658,7 @@ arrowed_simple_core_type:
+   | as_loc(labelled_arrow_type_parameter_optional) EQUALGREATER core_type2
+     { mktyp_arrow ($1, false) $3 }
+   | basic_core_type EQUALGREATER core_type2
+-    { mktyp (Ptyp_arrow (Nolabel, $1, $3)) }
++    { mktyp (Ptyp_arrow (Nolabel, $1, $3, [], [])) }
+ ;
+ 
+ labelled_arrow_type_parameter_optional:
+@@ -4745,7 +4757,7 @@ mark_position_typ
+   ( type_parameters
+     { match $1 with
+       | [one] -> one
+-      | many -> mktyp (Ptyp_tuple many)
++      | many -> mktyp (Ptyp_tuple (labeled_tuple many))
+     }
+   ) {$1};
+ 
+@@ -4761,11 +4773,11 @@ mark_position_typ
+   | SHARP as_loc(class_longident) type_parameters
+     { mktyp(Ptyp_class($2, $3)) }
+   | QUOTE ident
+-    { mktyp(Ptyp_var $2) }
++    { mktyp(Ptyp_var ($2, None)) }
+   | SHARP as_loc(class_longident)
+     { mktyp(Ptyp_class($2, [])) }
+   | UNDERSCORE
+-    { mktyp(Ptyp_any) }
++    { mktyp(Ptyp_any None) }
+   | type_longident
+     { mktyp(Ptyp_constr($1, [])) }
+   | object_record_type
+@@ -5251,7 +5263,8 @@ item_extension:
+ 
+ payload:
+   | structure                       { PStr $1 }
+-  | COLON signature                 { PSig $2 }
++  | COLON signature
++    { PSig (mksignature ~loc:(mklocation $startpos($2) $endpos($2)) $2) }
+   | COLON core_type                 { PTyp $2 }
+   | QUESTION pattern                { PPat ($2, None) }
+   | QUESTION pattern WHEN expr      { PPat ($2, Some $4) }
+--- a/src/reason-parser/reason_pprint_ast.ml
++++ b/src/reason-parser/reason_pprint_ast.ml
+@@ -208,19 +208,19 @@ let same_ast_modulo_varification_and_extensions t1 t2 =
+     match t1.ptyp_desc, t2.ptyp_desc with
+     (* Importantly, cover the case where type constructors (of the form [a]) are
+        converted to type vars of the form ['a]. *)
+-    | Ptyp_constr ({ txt = Lident s1; _ }, []), Ptyp_var s2 ->
++    | Ptyp_constr ({ txt = Lident s1; _ }, []), Ptyp_var (s2, _) ->
+       string_equal s1 s2
+     (* Now cover the case where type variables (of the form ['a]) are converted
+        to type constructors of the form [a]. *)
+-    | Ptyp_var s1, Ptyp_constr ({ txt = Lident s2; _ }, []) ->
++    | Ptyp_var (s1, _), Ptyp_constr ({ txt = Lident s2; _ }, []) ->
+       string_equal s1 s2
+     (* Now cover the typical case *)
+     | Ptyp_constr (longident1, lst1), Ptyp_constr (longident2, lst2) ->
+       longident_same longident1 longident2 && for_all2' loop lst1 lst2
+-    | Ptyp_any, Ptyp_any -> true
+-    | Ptyp_var x1, Ptyp_var x2 -> string_equal x1 x2
+-    | ( Ptyp_arrow (label1, core_type1, core_type1')
+-      , Ptyp_arrow (label2, core_type2, core_type2') ) ->
++    | Ptyp_any _, Ptyp_any _ -> true
++    | Ptyp_var (x1, _), Ptyp_var (x2, _) -> string_equal x1 x2
++    | ( Ptyp_arrow (label1, core_type1, core_type1', _, _)
++      , Ptyp_arrow (label2, core_type2, core_type2', _, _) ) ->
+       (match label1, label2 with
+         | Nolabel, Nolabel -> true
+         | Labelled s1, Labelled s2 -> string_equal s1 s2
+@@ -228,7 +228,8 @@ let same_ast_modulo_varification_and_extensions t1 t2 =
+         | _ -> false)
+       && loop core_type1 core_type2
+       && loop core_type1' core_type2'
+-    | Ptyp_tuple lst1, Ptyp_tuple lst2 -> for_all2' loop lst1 lst2
++    | Ptyp_tuple lst1, Ptyp_tuple lst2 ->
++      for_all2' (fun (l1, t1) (l2, t2) -> l1 = l2 && loop t1 t2) lst1 lst2
+     | Ptyp_object (lst1, o1), Ptyp_object (lst2, o2) ->
+       let tester t1 t2 =
+         match t1.pof_desc, t2.pof_desc with
+@@ -240,7 +241,8 @@ let same_ast_modulo_varification_and_extensions t1 t2 =
+       for_all2' tester lst1 lst2 && o1 = o2
+     | Ptyp_class (longident1, lst1), Ptyp_class (longident2, lst2) ->
+       longident_same longident1 longident2 && for_all2' loop lst1 lst2
+-    | Ptyp_alias (core_type1, string1), Ptyp_alias (core_type2, string2) ->
++    | ( Ptyp_alias (core_type1, Some string1, _)
++      , Ptyp_alias (core_type2, Some string2, _) ) ->
+       loop core_type1 core_type2 && string_equal string1.txt string2.txt
+     | ( Ptyp_variant (row_field_list1, flag1, lbl_lst_option1)
+       , Ptyp_variant (row_field_list2, flag2, lbl_lst_option2) ) ->
+@@ -249,7 +251,10 @@ let same_ast_modulo_varification_and_extensions t1 t2 =
+       && lbl_lst_option1 = lbl_lst_option2
+     | Ptyp_poly (string_lst1, core_type1), Ptyp_poly (string_lst2, core_type2)
+       ->
+-      for_all2' string_loc_equal string_lst1 string_lst2
++      for_all2'
++        (fun (s1, _) (s2, _) -> string_loc_equal s1 s2)
++        string_lst1
++        string_lst2
+       && loop core_type1 core_type2
+     | Ptyp_package (longident1, lst1), Ptyp_package (longident2, lst2) ->
+       longident_same longident1 longident2
+@@ -719,7 +724,7 @@ let view_expr x =
+       | { pexp_desc =
+             Pexp_construct
+               ( { txt = Lident "::"; _ }
+-              , Some { pexp_desc = Pexp_tuple [ e1; e2 ]; _ } )
++              , Some { pexp_desc = Pexp_tuple [ (_, e1); (_, e2) ]; _ } )
+         ; _
+         } ->
+         loop e2 (e1 :: acc)
+@@ -2083,7 +2088,8 @@ let createFormatter () =
+       | _ :: _, _ -> false
+       | ( []
+         , Ppat_constraint
+-            ({ ppat_desc = Ppat_var { txt; _ }; ppat_attributes = []; _ }, _) )
++            ({ ppat_desc = Ppat_var { txt; _ }; ppat_attributes = []; _ }, _, _)
++        )
+       | [], Ppat_var { txt; _ } ->
+         txt = lbl
+       | _ -> false
+@@ -2514,7 +2520,7 @@ let createFormatter () =
+             match x.ptyp_desc with
+             | Ptyp_arrow _ ->
+               let rec allArrowSegments ?(uncurried = false) acc = function
+-                | { ptyp_desc = Ptyp_arrow (l, ct1, ct2)
++                | { ptyp_desc = Ptyp_arrow (l, ct1, ct2, _, _)
+                   ; ptyp_attributes = []
+                   ; _
+                   } ->
+@@ -2563,7 +2569,7 @@ let createFormatter () =
+                     [ makeList
+                         [ makeList
+                             ~postSpace:true
+-                            (List.map ~f:(fun { txt; _ } -> self#tyvar txt) sl)
++                            (List.map ~f:(fun ({ txt; _ }, _) -> self#tyvar txt) sl)
+                         ; atom "."
+                         ]
+                     ; ct
+@@ -2588,7 +2594,7 @@ let createFormatter () =
+               (self#attributes stdAttrs)
+           else
+             match x.ptyp_desc with
+-            | Ptyp_alias (ct, s) ->
++            | Ptyp_alias (ct, Some s, _) ->
+               source_map
+                 ~loc:x.ptyp_loc
+                 (label
+@@ -2773,7 +2779,10 @@ let createFormatter () =
+                 | Pcstr_tuple [] -> []
+                 | Pcstr_tuple args ->
+                   [ makeTup
+-                      (List.map ~f:self#non_arrowed_non_simple_core_type args)
++                      (List.map
++                         ~f:(fun arg ->
++                           self#non_arrowed_non_simple_core_type arg.pca_type)
++                         args)
+                   ]
+                 | Pcstr_record r ->
+                   [ self#record_declaration ~wrap:("({", "})") r ]
+@@ -2904,6 +2913,7 @@ let createFormatter () =
+             Reason_attributes.partitionAttributes ~partDoc:true pcd_attributes
+           in
+           let ampersand_helper i arg =
++            let arg = arg.pca_type in
+             let ct = self#core_type arg in
+             let ct =
+               match arg.ptyp_desc with
+@@ -2925,7 +2935,8 @@ let createFormatter () =
+                something like Constructor a=>b c=>d. In the new syntax, we don't
+                care if here and andHere have unguarded arrow types like a=>b
+                because they're safely separated by commas. *)
+-            | Pcstr_tuple l -> [ makeTup (List.map ~f:self#core_type l) ]
++            | Pcstr_tuple l ->
++              [ makeTup (List.map ~f:(fun arg -> self#core_type arg.pca_type) l) ]
+           in
+           let gadtRes =
+             match pcd_res with
+@@ -3250,16 +3261,19 @@ let createFormatter () =
+               (*         | one::[] -> one *)
+               (*         | moreThanOne -> mktyp(Ptyp_tuple(List.rev moreThanOne)) } *)
+               | Ptyp_tuple l ->
+-                makeTup (List.map ~f:self#type_param_list_element l)
++                makeTup
++                  (List.map
++                     ~f:self#type_param_list_element
++                     (Reason_syntax_util.unlabeled_tuple l))
+               | Ptyp_object (l, o) -> self#unparseObject l o
+               | Ptyp_package (lid, cstrs) ->
+                 self#typ_package ~protect:true ~mod_prefix:true lid cstrs
+               (*   | QUOTE ident *)
+               (*       { mktyp(Ptyp_var $2) } *)
+-              | Ptyp_var s -> ensureSingleTokenSticksToLabel (self#tyvar s)
++              | Ptyp_var (s, _) -> ensureSingleTokenSticksToLabel (self#tyvar s)
+               (*   | UNDERSCORE *)
+               (*       { mktyp(Ptyp_any) } *)
+-              | Ptyp_any -> ensureSingleTokenSticksToLabel (atom "_")
++              | Ptyp_any _ -> ensureSingleTokenSticksToLabel (atom "_")
+               (*   | type_longident *)
+               (*       { mktyp(Ptyp_constr(mkrhs $1 1, [])) } *)
+               | Ptyp_constr (li, []) ->
+@@ -3317,7 +3331,16 @@ let createFormatter () =
+                     let label =
+                       { label with txt = add_raw_identifier_prefix label.txt }
+                     in
+-                    let pcd_args = Pcstr_tuple ctl in
++                    let pcd_args =
++                      Pcstr_tuple
++                        (List.map
++                           ~f:(fun pca_type ->
++                             { pca_modalities = []
++                             ; pca_type
++                             ; pca_loc = pca_type.ptyp_loc
++                             })
++                           ctl)
++                    in
+                     let all_attrs =
+                       List.concat [ pcd_attributes; rf.prf_attributes ]
+                     in
+@@ -3371,12 +3394,9 @@ let createFormatter () =
+                   (makeList [ atom "#"; self#longident_loc li ])
+                   (makeTup (List.map ~f:self#core_type l))
+               | Ptyp_extension e -> self#extension e
+-              | Ptyp_arrow (_, _, _) | Ptyp_alias (_, _) | Ptyp_poly (_, _) ->
++              | Ptyp_arrow _ | Ptyp_alias (_, Some _, _) | Ptyp_poly (_, _) ->
+                 makeList ~wrap:("(", ")") ~break:IfNeed [ self#core_type x ]
+-              | Ptyp_open (m, ct) ->
+-                label
+-                  (label (self#longident m.txt) (atom "."))
+-                  (self#core_type ct)
++              | _ -> failwith "OxCaml's own types are not supported in Reason syntax"
+             in
+             source_map ~loc:x.ptyp_loc result
+         (* TODO: ensure that we have a form of desugaring that protects *)
+@@ -3395,7 +3415,11 @@ let createFormatter () =
+           | { ppat_desc =
+                 Ppat_construct
+                   ( { txt = Lident "::"; _ }
+-                  , Some ([], { ppat_desc = Ppat_tuple [ pat1; pat2 ]; _ }) )
++                  , Some
++                      ( []
++                      , { ppat_desc = Ppat_tuple ([ (_, pat1); (_, pat2) ], _)
++                        ; _
++                        } ) )
+             ; _
+             } ->
+             self#pattern_list_split_cons (pat1 :: acc) pat2
+@@ -3560,7 +3584,7 @@ let createFormatter () =
+             Reason_attributes.partitionAttributes x.ppat_attributes
+           in
+           match stdAttrs, x.ppat_desc with
+-          | [], Ppat_constraint (p, ct) ->
++          | [], Ppat_constraint (p, Some ct, _) ->
+             let pat, typ =
+               match p, ct with
+               | ( { ppat_desc = Ppat_unpack unpack; _ }
+@@ -3676,7 +3700,7 @@ let createFormatter () =
+                    oneArgShouldWrapToAlignWith theFunctionNameBinding =>
+                    theFunctionNameBinding; *)
+                 source_map ~loc (protectIdentifier txt)
+-              | Ppat_array l -> self#patternArray l
++              | Ppat_array (_, l) -> self#patternArray l
+               | Ppat_unpack s ->
+                 let s = match s.txt with None -> "_" | Some s -> s in
+                 makeList
+@@ -3697,7 +3721,8 @@ let createFormatter () =
+                   (if needsParens then formatPrecedence pat else pat)
+               | Ppat_type li -> makeList [ atom "#"; self#longident_loc li ]
+               | Ppat_record (l, closed) -> self#patternRecord l closed
+-              | Ppat_tuple l -> self#patternTuple l
++              | Ppat_tuple (l, _) ->
++                self#patternTuple (Reason_syntax_util.unlabeled_tuple l)
+               | Ppat_constant c ->
+                 let raw_literal, _ =
+                   Reason_attributes.extract_raw_literal x.ppat_attributes
+@@ -3925,7 +3950,7 @@ let createFormatter () =
+               (match array with
+               | "Genarray" ->
+                 (match label_exprs with
+-                | [ (_, a); (_, { pexp_desc = Pexp_array ls; _ }); (_, c) ] ->
++                | [ (_, a); (_, { pexp_desc = Pexp_array (_, ls); _ }); (_, c) ] ->
+                   let formattedList = List.map ~f:self#unparseExpr ls in
+                   let lhs =
+                     makeList
+@@ -4105,8 +4130,10 @@ let createFormatter () =
+         method unparseProtectedExpr ?(forceParens = false) e =
+           let itm =
+             match e with
+-            | { pexp_attributes = []; pexp_desc = Pexp_constraint (x, ct); _ }
+-              ->
++            | { pexp_attributes = []
++              ; pexp_desc = Pexp_constraint (x, Some ct, _)
++              ; _
++              } ->
+               let x = self#unparseExpr x in
+               let children =
+                 [ x; label ~space:true (atom ":") (self#core_type ct) ]
+@@ -4584,7 +4611,7 @@ let createFormatter () =
+                           }
+                     ; _
+                     }
+-                  , [ (_, e1); (_, ({ pexp_desc = Pexp_array ls; _ } as e2)) ] )
++                  , [ (_, e1); (_, ({ pexp_desc = Pexp_array (_, ls); _ } as e2)) ] )
+                   ->
+                   if Reason_heuristics.isUnderscoreIdent e1
+                   then
+@@ -4911,7 +4938,7 @@ let createFormatter () =
+                         eo
+                     ]
+               (* TODO: Should protect this identifier *)
+-              | Pexp_setinstvar (s, rightExpr) ->
++              | Pexp_setvar (s, rightExpr) ->
+                 let rightItm =
+                   self#unparseResolvedRule
+                     (self#ensureContainingRule
+@@ -5452,7 +5479,8 @@ let createFormatter () =
+              here *)
+           let return, optConstr =
+             match ret.pexp_desc with
+-            | Pexp_constraint (e, ct) -> e, Some (self#non_arrowed_core_type ct)
++            | Pexp_constraint (e, Some ct, _) ->
++              e, Some (self#non_arrowed_core_type ct)
+             | _ -> ret, None
+           in
+           let returnExpr, leftWrap =
+@@ -5703,7 +5731,7 @@ let createFormatter () =
+         method leadingCurriedAbstractTypes x =
+           let rec argsAndReturn xx =
+             match xx.pexp_desc with
+-            | Pexp_newtype (str, e) ->
++            | Pexp_newtype (str, _, e) ->
+               let nextArgs, return = argsAndReturn e in
+               str :: nextArgs, return
+             | _ -> [], xx.pexp_desc
+@@ -5737,7 +5765,7 @@ let createFormatter () =
+             let extract_from_params param =
+               match param.pparam_desc with
+               | Pparam_val (lbl, eo, pat) -> `Value (lbl, eo, pat)
+-              | Pparam_newtype newtype -> `Type newtype
++              | Pparam_newtype (newtype, _) -> `Type newtype
+             in
+             fun xx ->
+               let { Reason_attributes.stdAttrs; _ } =
+@@ -5751,19 +5779,19 @@ let createFormatter () =
+                 match xx.pexp_desc with
+                 | Pexp_function (params, constraint_, body) ->
+                   let vs = List.map ~f:extract_from_params params in
+-                  (match constraint_, body with
++                  (match constraint_.ret_type_constraint, body with
+                   | Some (Pconstraint ct), Pfunction_body e ->
+-                    vs, { e with pexp_desc = Pexp_constraint (e, ct) }
++                    vs, { e with pexp_desc = Pexp_constraint (e, Some ct, []) }
+                   | Some (Pcoerce (ground, coercion)), Pfunction_body e ->
+                     vs, { e with pexp_desc = Pexp_coerce (e, ground, coercion) }
+                   | Some _, (Pfunction_cases _ as c) ->
+                     vs, { xx with pexp_desc = Pexp_function ([], constraint_, c) }
+                   | None, (Pfunction_cases _ as c) ->
+-                    vs, { xx with pexp_desc = Pexp_function ([], None, c) }
++                    vs, { xx with pexp_desc = Pexp_function ([], constraint_, c) }
+                   | None, Pfunction_body e ->
+                     let args, ret = extract_args e in
+                     vs @ args, ret)
+-                | Pexp_newtype (newtype, e) ->
++                | Pexp_newtype (newtype, _, e) ->
+                   let args, ret = extract_args e in
+                   `Type newtype :: args, ret
+                 | Pexp_constraint _ -> [], xx
+@@ -5806,7 +5834,7 @@ let createFormatter () =
+             let firstOne =
+               match fp with
+               | Unit -> atom ""
+-              | Named (s, mt') ->
++              | Named (s, mt', _) ->
+                 let s = moduleIdent s in
+                 self#module_type (makeList [ atom s; atom ":" ]) mt'
+             in
+@@ -5913,7 +5941,7 @@ let createFormatter () =
+                 (pattern :: patternAux)
+           in
+           match argsList, return.pexp_desc with
+-          | [], Pexp_constraint (e, ct) when vbct = None ->
++          | [], Pexp_constraint (e, Some ct, _) when vbct = None ->
+             let typeLayout =
+               source_map
+                 ~loc:ct.ptyp_loc
+@@ -6049,7 +6077,7 @@ let createFormatter () =
+ 
+         method value_binding
+           prefixText
+-          { pvb_pat; pvb_attributes; pvb_loc; pvb_expr; pvb_constraint } =
++          { pvb_pat; pvb_attributes; pvb_loc; pvb_expr; pvb_constraint; _ } =
+           self#binding
+             prefixText
+             ~attrs:pvb_attributes
+@@ -6147,7 +6175,7 @@ let createFormatter () =
+                 applicationFinalWrapping
+                 (Some (true, includingEqual))
+                 appTerms
+-            | [], Ppat_constraint (p, ty) ->
++            | [], Ppat_constraint (p, Some ty, _) ->
+               (* Locally abstract forall types are *seriously* mangled by the parsing
+                * stage, and we have to be very smart about how to recover it.
+                *
+@@ -6182,9 +6210,10 @@ let createFormatter () =
+               | ( Ppat_var _
+                 , Ptyp_poly (typeVars, varifiedPolyType)
+                 , ( (_ :: _ as absVars)
+-                  , Pexp_constraint (funWithNewTypes, nonVarifiedExprType) ) )
++                  , Pexp_constraint (funWithNewTypes, Some nonVarifiedExprType, _)
++                  ) )
+                 when self#isRenderableAsPolymorphicAbstractTypes
+-                       typeVars
++                       (List.map ~f:fst typeVars)
+                        (* If even artificially varified - don't know until
+                           returns*)
+                        varifiedPolyType
+@@ -6283,7 +6312,7 @@ let createFormatter () =
+            no_unguarded_arrows_allowed_here => ret; *)
+         method normalizeFunctionArgsConstraint argsList return =
+           match return.pexp_desc with
+-          | Pexp_constraint (e, ct) ->
++          | Pexp_constraint (e, Some ct, _) ->
+             let typeLayout =
+               source_map
+                 ~loc:ct.ptyp_loc
+@@ -6474,7 +6503,7 @@ let createFormatter () =
+                 expr.pexp_attributes
+             in
+             match stdAttrs, expr.pexp_desc with
+-            | [], Pexp_let (rf, l, e) ->
++            | [], Pexp_let (_, rf, l, e) ->
+               (* For "letList" bindings, the start/end isn't as simple as with
+                * module value bindings. For "let lists", the sequences were formed
+                * within braces {}. The parser relocates the first let binding to the
+@@ -6548,7 +6577,10 @@ let createFormatter () =
+               (match expression_not_immediate_extension_sugar expr with
+               | Some
+                   ( extension
+-                  , { pexp_attributes = []; pexp_desc = Pexp_let (rf, l, e); _ }
++                  , { pexp_attributes = []
++                    ; pexp_desc = Pexp_let (_, rf, l, e)
++                    ; _
++                    }
+                   ) ->
+                 let bindingsLayout = self#bindings ~extension (rf, l) in
+                 let bindingsLoc =
+@@ -6612,10 +6644,15 @@ let createFormatter () =
+                  `foo(()) -> `foo() *)
+               false, atom "()"
+             (* special printing: MyConstructor(()) -> MyConstructor() *)
+-            | Pexp_tuple l when is_single_unit_construct l -> false, atom "()"
++            | Pexp_tuple l
++              when is_single_unit_construct (Reason_syntax_util.unlabeled_tuple l)
++              ->
++              false, atom "()"
+             | Pexp_tuple l when polyVariant == true ->
++              let l = Reason_syntax_util.unlabeled_tuple l in
+               false, self#unparseSequence ~wrap:("(", ")") ~construct:`Tuple l
+             | Pexp_tuple l ->
++              let l = Reason_syntax_util.unlabeled_tuple l in
+               (* There is no ambiguity when the number of tuple components is 1.
+                  We don't need put implicit_arity in that case *)
+               (match l with
+@@ -6657,8 +6694,10 @@ let createFormatter () =
+             match po.ppat_desc with
+             (* There is no ambiguity when the number of tuple components is 1.
+                We don't need put implicit_arity in that case *)
+-            | Ppat_tuple (([] | _ :: []) as l) -> false, l
+-            | Ppat_tuple l -> not arityIsClear, l
++            | Ppat_tuple ((([] | _ :: []) as l), _) ->
++              false, Reason_syntax_util.unlabeled_tuple l
++            | Ppat_tuple (l, _) ->
++              not arityIsClear, Reason_syntax_util.unlabeled_tuple l
+             | _ -> false, [ po ]
+           in
+           let space, arguments =
+@@ -6719,10 +6758,14 @@ let createFormatter () =
+           function
+           | [ { ppat_desc = Ppat_record (l, closed); ppat_loc = loc; _ } ] ->
+             source_map ~loc (self#patternRecord ~wrap:("(", ")") l closed)
+-          | [ { ppat_desc = Ppat_array l; ppat_loc = loc; _ } ] ->
++          | [ { ppat_desc = Ppat_array (_, l); ppat_loc = loc; _ } ] ->
+             source_map ~loc (self#patternArray ~wrap:("(", ")") l)
+-          | [ { ppat_desc = Ppat_tuple l; ppat_loc = loc; _ } ] ->
+-            source_map ~loc (self#patternTuple ~wrap:("(", ")") l)
++          | [ { ppat_desc = Ppat_tuple (l, _); ppat_loc = loc; _ } ] ->
++            source_map
++              ~loc
++              (self#patternTuple
++                 ~wrap:("(", ")")
++                 (Reason_syntax_util.unlabeled_tuple l))
+           | [ ({ ppat_desc = Ppat_construct ({ txt = Lident "::"; _ }, _)
+                ; ppat_loc
+                ; _
+@@ -6780,7 +6823,7 @@ let createFormatter () =
+                 let formatted = self#pattern p in
+                 let wrap =
+                   match p.ppat_desc with
+-                  | Ppat_constraint (_, _) -> Some ("(", ")")
++                  | Ppat_constraint _ -> Some ("(", ")")
+                   | _ -> None
+                 in
+                 makeList ~inline:(true, true) ?wrap [ formatted ]
+@@ -6925,7 +6968,7 @@ let createFormatter () =
+                            cases)))
+               (* These should have already been handled and we should never
+                  havgotten this far. *)
+-              | Pexp_setinstvar _ ->
++              | Pexp_setvar _ ->
+                 raise
+                   (Invalid_argument
+                      "Cannot handle setinstvar here - call unparseExpr")
+@@ -7109,7 +7152,7 @@ let createFormatter () =
+ 
+         method potentiallyConstrainedExpr x =
+           match x.pexp_desc with
+-          | Pexp_constraint (e, ct) ->
++          | Pexp_constraint (e, Some ct, _) ->
+             formatTypeConstraint (self#unparseExpr e) (self#core_type ct)
+           | _ -> self#unparseExpr x
+ 
+@@ -7600,8 +7643,11 @@ let createFormatter () =
+               | Pexp_tuple l ->
+                 (* TODO: These may be simple, non-simple, or type constrained
+                    non-simple expressions *)
+-                Some (self#unparseSequence ~construct:`Tuple l)
+-              | Pexp_constraint (e, ct) ->
++                Some
++                  (self#unparseSequence
++                     ~construct:`Tuple
++                     (Reason_syntax_util.unlabeled_tuple l))
++              | Pexp_constraint (e, Some ct, _) ->
+                 Some
+                   (makeList
+                      ~break:IfNeed
+@@ -7630,7 +7676,8 @@ let createFormatter () =
+                   (ensureSingleTokenSticksToLabel
+                      (atom ("`" ^ add_raw_identifier_prefix l)))
+               | Pexp_record (l, eo) -> Some (self#unparseRecord l eo)
+-              | Pexp_array l -> Some (self#unparseSequence ~construct:`Array l)
++              | Pexp_array (_, l) ->
++                Some (self#unparseSequence ~construct:`Array l)
+               | Pexp_let _ | Pexp_sequence _ | Pexp_letmodule _
+               | Pexp_letexception _ | Pexp_letop _ ->
+                 Some (makeLetSequence (self#letList x))
+@@ -7742,7 +7789,7 @@ let createFormatter () =
+           | { pexp_desc =
+                 Pexp_construct
+                   ( { txt = Lident "::"; _ }
+-                  , Some { pexp_desc = Pexp_tuple [ hd; tl ]; _ } )
++                  , Some { pexp_desc = Pexp_tuple [ (_, hd); (_, tl) ]; _ } )
+             ; _
+             } ->
+             self#formatJsxChildrenNonSpread
+@@ -7775,11 +7822,11 @@ let createFormatter () =
+             let wrap = wrap_prefix ":" wrap in
+             makeList ~wrap ~break:Layout.IfNeed ~pad [ self#core_type x ]
+           (* Signatures in attributes were added recently *)
+-          | PSig [] -> atom ("[" ^ ppxToken ^ ppxId.txt ^ ":]")
+-          | PSig [ x ] ->
++          | PSig { psg_items = []; _ } -> atom ("[" ^ ppxToken ^ ppxId.txt ^ ":]")
++          | PSig { psg_items = [ x ]; _ } ->
+             let wrap = wrap_prefix ":" wrap in
+             makeList ~break:Layout.IfNeed ~wrap ~pad [ self#signature_item x ]
+-          | PSig items ->
++          | PSig { psg_items = items; _ } ->
+             let wrap = wrap_prefix ":" wrap in
+             let rows = List.map ~f:self#signature_item items in
+             makeList
+@@ -8050,7 +8097,7 @@ let createFormatter () =
+             let instTypeFields = List.map ~f:self#class_sig_field l in
+             let allItems =
+               match ct.ptyp_desc with
+-              | Ptyp_any -> instTypeFields
++              | Ptyp_any _ -> instTypeFields
+               | _ ->
+                 label ~space:true (atom "as") (self#core_type ct)
+                 :: instTypeFields
+@@ -8263,7 +8310,7 @@ let createFormatter () =
+               in
+               let valExprAndConstraint =
+                 match e.pexp_desc with
+-                | Pexp_constraint (ex, ct) ->
++                | Pexp_constraint (ex, Some ct, _) ->
+                   let openingWithTypeConstraint =
+                     formatTypeConstraint opening (self#core_type ct)
+                   in
+@@ -8352,7 +8399,7 @@ let createFormatter () =
+               | Pexp_poly
+                   ( { pexp_desc =
+                         Pexp_constraint
+-                          (methodFunWithNewtypes, nonVarifiedExprType)
++                          (methodFunWithNewtypes, Some nonVarifiedExprType, _)
+                     ; _
+                     }
+                   , Some
+@@ -8362,7 +8409,7 @@ let createFormatter () =
+                        self#leadingCurriedAbstractTypes methodFunWithNewtypes
+                      in
+                      self#isRenderableAsPolymorphicAbstractTypes
+-                       typeVars
++                       (List.map ~f:fst typeVars)
+                        (* If even artificially varified. Don't know until this
+                           returns*)
+                        varifiedPolyType
+@@ -8585,7 +8632,8 @@ let createFormatter () =
+ 
+         method signature_item item : Layout.t =
+           match item.psig_desc with
+-          | Psig_extension ((extension, PSig [ item ]), _attrs) ->
++          | Psig_extension
++              ((extension, PSig ({ psg_items = [ item ]; _ } as sg)), _attrs) ->
+             (match item.psig_desc with
+             (* In case of a value or `external`, the extension gets inlined
+                `let%private a = 1` *)
+@@ -8597,7 +8645,7 @@ let createFormatter () =
+             | Psig_open od -> self#psig_open ~extension od
+             | Psig_type (rf, l) -> self#type_def_list ~extension rf l
+             | Psig_typext te -> self#type_extension ~extension te
+-            | _ -> self#payload "%%" extension (PSig [ item ]))
++            | _ -> self#payload "%%" extension (PSig sg))
+           | _ -> self#signature_item' item
+ 
+         method val_binding ?extension vd =
+@@ -8811,7 +8859,7 @@ let createFormatter () =
+                   :: List.map ~f:class_description xs)
+             | Psig_module pmd -> self#psig_module pmd
+             | Psig_open od -> self#psig_open od
+-            | Psig_include incl ->
++            | Psig_include (incl, _) ->
+               let { Reason_attributes.stdAttrs; docAttrs; _ } =
+                 Reason_attributes.partitionAttributes
+                   ~partDoc:true
+@@ -8896,7 +8944,7 @@ let createFormatter () =
+         method simple_module_type ?(space = true) letPattern x =
+           match x.pmty_desc with
+           | Pmty_ident li -> label ~space letPattern (self#longident_loc li)
+-          | Pmty_signature s ->
++          | Pmty_signature { psg_items = s; _ } ->
+             let items =
+               groupAndPrint
+                 ~xf:self#signature_item
+@@ -8941,8 +8989,8 @@ let createFormatter () =
+               (* The segments that should be separated by arrows. *)
+               let rec extract_args args xx =
+                 match xx.pmty_desc with
+-                | Pmty_functor (Unit, mt2) -> extract_args (`Unit :: args) mt2
+-                | Pmty_functor (Named ({ txt = s; _ }, mt1), mt2) ->
++                | Pmty_functor (Unit, mt2, _) -> extract_args (`Unit :: args) mt2
++                | Pmty_functor (Named ({ txt = s; _ }, mt1, _), mt2, _) ->
+                   let arg =
+                     match s with
+                     | None -> self#module_type ~space:false (atom "") mt1
+@@ -9045,7 +9093,8 @@ let createFormatter () =
+           | Pmod_unpack e ->
+             let exprLayout =
+               match e.pexp_desc with
+-              | Pexp_constraint (e, { ptyp_desc = Ptyp_package (lid, cstrs); _ })
++              | Pexp_constraint
++                  (e, Some { ptyp_desc = Ptyp_package (lid, cstrs); _ }, _)
+                 ->
+                 formatTypeConstraint
+                   (makeList ~postSpace:true [ atom "val"; self#unparseExpr e ])
+@@ -9055,7 +9104,7 @@ let createFormatter () =
+             formatPrecedence exprLayout
+           | Pmod_ident li ->
+             ensureSingleTokenSticksToLabel (self#longident_loc li)
+-          | Pmod_constraint (unconstrainedRet, mt) ->
++          | Pmod_constraint (unconstrainedRet, Some mt, _) ->
+             let letPattern =
+               makeList [ self#module_expr unconstrainedRet; atom ":" ]
+             in
+@@ -9245,7 +9294,7 @@ let createFormatter () =
+           in
+           match argsList, return.pmod_desc with
+           (* Simple module with type constraint, no functor args. *)
+-          | [], Pmod_constraint (unconstrainedRetTerm, ct) ->
++          | [], Pmod_constraint (unconstrainedRetTerm, Some ct, _) ->
+             let letPattern =
+               makeList
+                 [ makeList ~postSpace:true [ atom prefixText; bindingName ]
+@@ -9280,7 +9329,7 @@ let createFormatter () =
+               match return.pmod_desc with
+               (* A functor with constrained return type: * * let module X = (A)
+                  (B) : Ret => ... * *)
+-              | Pmod_constraint (me, ct) ->
++              | Pmod_constraint (me, Some ct, _) ->
+                 ( [ makeTup argsList
+                   ; self#non_arrowed_module_type (atom ":") ct
+                   ]
+@@ -9586,8 +9635,11 @@ let createFormatter () =
+           | [ { pexp_attributes = []; pexp_desc = Pexp_record (l, eo); _ } ] ->
+             self#unparseRecord ~wrap:(lparen, rparen) l eo
+           | [ { pexp_attributes = []; pexp_desc = Pexp_tuple l; _ } ] ->
+-            self#unparseSequence ~wrap:(lparen, rparen) ~construct:`Tuple l
+-          | [ { pexp_attributes = []; pexp_desc = Pexp_array l; _ } ] ->
++            self#unparseSequence
++              ~wrap:(lparen, rparen)
++              ~construct:`Tuple
++              (Reason_syntax_util.unlabeled_tuple l)
++          | [ { pexp_attributes = []; pexp_desc = Pexp_array (_, l); _ } ] ->
+             self#unparseSequence ~wrap:(lparen, rparen) ~construct:`Array l
+           | [ { pexp_attributes = []; pexp_desc = Pexp_object cs; _ } ] ->
+             self#classStructure ~wrap:(lparen, rparen) cs
+@@ -9753,7 +9805,7 @@ let createFormatter () =
+             in
+             let retCb, cbArgs =
+               match retCb.pexp_desc with
+-              | Pexp_constraint (a, t) ->
++              | Pexp_constraint (a, Some t, _) ->
+                 a, makeList [ cbArgs; atom ": "; self#core_type t ]
+               | _ -> retCb, cbArgs
+             in
+@@ -9991,10 +10043,12 @@ let createFormatter () =
+ 
+     (* wrap_expr_with_tuple wraps an expression * with tuple as a sole
+        argument. *)
+-    let wrap_expr_with_tuple exp = { exp with pexp_desc = Pexp_tuple [ exp ] }
++    let wrap_expr_with_tuple exp = 
++      { exp with pexp_desc = Pexp_tuple [ None, exp ] }
+ 
+     (* wrap_pat_with_tuple wraps an pattern * with tuple as a sole argument. *)
+-    let wrap_pat_with_tuple pat = { pat with ppat_desc = Ppat_tuple [ pat ] }
++    let wrap_pat_with_tuple pat = 
++      { pat with ppat_desc = Ppat_tuple ([ None, pat ], Closed) }
+ 
+     (* explicit_arity_constructors is a set of constructors that are known to
+        have * multiple arguments * *)
+@@ -10082,7 +10136,8 @@ let createFormatter () =
+         ppf
+         ~comments
+         (printer#signature
+-           (preprocessing_mapper Reason_syntax_util.apply_mapper_to_signature x))
++           (preprocessing_mapper Reason_syntax_util.apply_mapper_to_signature x)
++             .psg_items)
+ 
+     let structure (comments : Comment.t list) ppf x =
+       List.iter ~f:printer#trackComment comments;
+--- a/src/reason-parser/reason_syntax_util.ml
++++ b/src/reason-parser/reason_syntax_util.ml
+@@ -337,6 +337,23 @@ let map_class_expr f class_expr =
+       | e -> e)
+   }
+ 
++(* Reason has no syntax for OxCaml's labeled tuples. *)
++let labeled_tuple l = List.map ~f:(fun x -> None, x) l
++
++let unlabeled_tuple l =
++  List.map
++    ~f:(function
++      | None, x -> x
++      | Some l, _ ->
++        failwith ("Labeled tuples are not supported in Reason syntax: " ^ l))
++    l
++
++let no_function_constraint =
++  { mode_annotations = []
++  ; ret_mode_annotations = []
++  ; ret_type_constraint = None
++  }
++
+ let map_class_type f class_type =
+   { class_type with
+     pcty_desc =
+@@ -351,15 +368,15 @@ let map_core_type f typ =
+   { typ with
+     ptyp_desc =
+       (match typ.ptyp_desc with
+-      | Ptyp_var var -> Ptyp_var (f var)
+-      | Ptyp_arrow (lbl, t1, t2) ->
++      | Ptyp_var (var, jkind) -> Ptyp_var (f var, jkind)
++      | Ptyp_arrow (lbl, t1, t2, m1, m2) ->
+         let lbl' =
+           match lbl with
+           | Labelled s when !rename_labels -> Labelled (f s)
+           | Optional s when !rename_labels -> Optional (f s)
+           | lbl -> lbl
+         in
+-        Ptyp_arrow (lbl', t1, t2)
++        Ptyp_arrow (lbl', t1, t2, m1, m2)
+       | Ptyp_constr (lid, typs) -> Ptyp_constr (map_lident f lid, typs)
+       | Ptyp_object (fields, closed_flag) when !rename_labels ->
+         Ptyp_object
+@@ -371,7 +388,8 @@ let map_core_type f typ =
+               fields
+           , closed_flag )
+       | Ptyp_class (lid, typs) -> Ptyp_class (map_lident f lid, typs)
+-      | Ptyp_alias (typ, s) -> Ptyp_alias (typ, { s with txt = f s.txt })
++      | Ptyp_alias (typ, Some s, jkind) ->
++        Ptyp_alias (typ, Some { s with txt = f s.txt }, jkind)
+       | Ptyp_variant (rfs, closed, lbls) ->
+         Ptyp_variant
+           ( List.map
+@@ -385,7 +403,9 @@ let map_core_type f typ =
+           , closed
+           , lbls )
+       | Ptyp_poly (vars, typ) ->
+-        Ptyp_poly (List.map ~f:(fun li -> { li with txt = f li.txt }) vars, typ)
++        Ptyp_poly
++          ( List.map ~f:(fun (li, jkind) -> { li with txt = f li.txt }, jkind) vars
++          , typ )
+       | Ptyp_package (lid, typs) ->
+         Ptyp_package
+           ( map_lident f lid
+@@ -426,9 +446,9 @@ class identifier_mapper f =
+                   { param with
+                     pparam_desc = Pparam_val (map_label lbl, eo, pat)
+                   }
+-                | { pparam_desc = Pparam_newtype s; _ } ->
++                | { pparam_desc = Pparam_newtype (s, jkind); _ } ->
+                   { param with
+-                    pparam_desc = Pparam_newtype { s with txt = f s.txt }
++                    pparam_desc = Pparam_newtype ({ s with txt = f s.txt }, jkind)
+                   }
+                 | _ -> param)
+               params
+@@ -454,15 +474,17 @@ class identifier_mapper f =
+           { expr with pexp_desc = Pexp_send (e, { s with txt = f s.txt }) }
+         | { pexp_desc = Pexp_new lid; _ } ->
+           { expr with pexp_desc = Pexp_new (map_lid lid) }
+-        | { pexp_desc = Pexp_setinstvar (name, e); _ } ->
+-          { expr with pexp_desc = Pexp_setinstvar (map_name name, e) }
++        | { pexp_desc = Pexp_setvar (name, e); _ } ->
++          { expr with pexp_desc = Pexp_setvar (map_name name, e) }
+         | { pexp_desc = Pexp_override name_exp_list; _ } ->
+           let name_exp_list =
+             List.map ~f:(fun (name, e) -> map_name name, e) name_exp_list
+           in
+           { expr with pexp_desc = Pexp_override name_exp_list }
+-        | { pexp_desc = Pexp_newtype (s, e); _ } ->
+-          { expr with pexp_desc = Pexp_newtype ({ s with txt = f s.txt }, e) }
++        | { pexp_desc = Pexp_newtype (s, jkind, e); _ } ->
++          { expr with
++            pexp_desc = Pexp_newtype ({ s with txt = f s.txt }, jkind, e)
++          }
+         | _ -> expr
+       in
+       super#expression expr
+--- a/src/reason-parser/reason_syntax_util.mli
++++ b/src/reason-parser/reason_syntax_util.mli
+@@ -83,3 +83,7 @@ val explode_str : string -> char list
+ module Clflags : module type of Ocaml_common.Clflags
+ 
+ val parse_lid : string -> Longident.t
++
++val labeled_tuple : 'a list -> (string option * 'a) list
++val unlabeled_tuple : (string option * 'a) list -> 'a list
++val no_function_constraint : Parsetree.function_constraint
+--- a/src/reason-parser/reason_toolchain.ml
++++ b/src/reason-parser/reason_toolchain.ml
+@@ -341,12 +341,20 @@ module Create_parse_entrypoint
+ 
+   let interface_with_comments lexbuf =
+     let attach impl extensions =
+-      impl @ List.map ~f:Ast_helper.Sig.extension extensions
++      { impl with
++        psg_items =
++          impl.psg_items @ List.map ~f:Ast_helper.Sig.extension extensions
++      }
+     in
+     try wrap_with_comments Toolchain_impl.interface attach lexbuf with
+     | err ->
+       let loc, error = default_error lexbuf err in
+-      [ Ast_helper.Sig.mk ~loc (Parsetree.Psig_extension (error, [])) ], []
++      ( { psg_modalities = []
++        ; psg_items =
++            [ Ast_helper.Sig.mk ~loc (Parsetree.Psig_extension (error, [])) ]
++        ; psg_loc = loc
++        }
++      , [] )
+ 
+   let toplevel_phrase_with_comments lexbuf =
+     wrap_with_comments
+--- a/src/reason-parser/reason_toolchain_conf.ml
++++ b/src/reason-parser/reason_toolchain_conf.ml
+@@ -2,7 +2,16 @@ open Ppxlib
+ 
+ module From_current = struct
+   include Selected_ast.Of_ocaml
+-  include Reason_omp.Convert (Reason_omp.OCaml_current) (Reason_omp.OCaml_414)
++  module Out = Reason_omp.Convert (Reason_omp.OCaml_current) (Reason_omp.OCaml_414)
++  module Ox = Reason_oxcaml_outcometree
++
++  let copy_out_value x = Out.copy_out_value (Ox.out_value x)
++  let copy_out_type x = Out.copy_out_type (Ox.out_type x)
++  let copy_out_class_type x = Out.copy_out_class_type (Ox.out_class_type x)
++  let copy_out_module_type x = Out.copy_out_module_type (Ox.out_module_type x)
++  let copy_out_sig_item x = Out.copy_out_sig_item (Ox.out_sig_item x)
++  let copy_out_type_extension x = Out.copy_out_type_extension (Ox.out_type_extension x)
++  let copy_out_phrase x = Out.copy_out_phrase (Ox.out_phrase x)
+ end
+ 
+ module To_current = struct
+--- a/src/reason-parser/reason_toolchain_conf.mli
++++ b/src/reason-parser/reason_toolchain_conf.mli
+@@ -101,31 +101,31 @@ module From_current : sig
+     -> Ppxlib.Parsetree.toplevel_phrase
+ 
+   val copy_out_value :
+-     Reason_omp.OCaml_current.Ast.Outcometree.out_value
++     Reason_oxcaml_outcometree.From.out_value
+     -> Reason_omp.OCaml_414.Ast.Outcometree.out_value
+ 
+   val copy_out_type :
+-     Reason_omp.OCaml_current.Ast.Outcometree.out_type
++     Reason_oxcaml_outcometree.From.out_type
+     -> Reason_omp.OCaml_414.Ast.Outcometree.out_type
+ 
+   val copy_out_class_type :
+-     Reason_omp.OCaml_current.Ast.Outcometree.out_class_type
++     Reason_oxcaml_outcometree.From.out_class_type
+     -> Reason_omp.OCaml_414.Ast.Outcometree.out_class_type
+ 
+   val copy_out_module_type :
+-     Reason_omp.OCaml_current.Ast.Outcometree.out_module_type
++     Reason_oxcaml_outcometree.From.out_module_type
+     -> Reason_omp.OCaml_414.Ast.Outcometree.out_module_type
+ 
+   val copy_out_sig_item :
+-     Reason_omp.OCaml_current.Ast.Outcometree.out_sig_item
++     Reason_oxcaml_outcometree.From.out_sig_item
+     -> Reason_omp.OCaml_414.Ast.Outcometree.out_sig_item
+ 
+   val copy_out_type_extension :
+-     Reason_omp.OCaml_current.Ast.Outcometree.out_type_extension
++     Reason_oxcaml_outcometree.From.out_type_extension
+     -> Reason_omp.OCaml_414.Ast.Outcometree.out_type_extension
+ 
+   val copy_out_phrase :
+-     Reason_omp.OCaml_current.Ast.Outcometree.out_phrase
++     Reason_oxcaml_outcometree.From.out_phrase
+     -> Reason_omp.OCaml_414.Ast.Outcometree.out_phrase
+ end
+ 
+--- a/src/vendored-omp/src/migrate_parsetree_versions.ml
++++ b/src/vendored-omp/src/migrate_parsetree_versions.ml
+@@ -540,6 +540,3 @@ include Register_migration(OCaml_54)(OCaml_55)
+ 
+ module OCaml_current = OCaml_OCAML_VERSION
+ let ocaml_current : OCaml_current.types ocaml_version = (module OCaml_current)
+-
+-(* Make sure the preprocessing worked as expected *)
+-let _f (x : Outcometree.out_type) : OCaml_current.Ast.Outcometree.out_type = x
+--- a/src/vendored-omp/tools/pp.ml
++++ b/src/vendored-omp/tools/pp.ml
+@@ -1,9 +1,9 @@
+ let () =
+   match Sys.argv with
+   | [|_; ocaml_version; fname|] ->
+-    let is_current =
+-      (Filename.basename fname = Printf.sprintf "ast_%s.ml" ocaml_version)
+-    in
++    (* OxCaml's Outcometree is not the one of any OCaml version:
++       see Reason_oxcaml_outcometree. *)
++    let is_current = false in
+     let ic = open_in_bin fname in
+     Printf.printf "# 1 %S\n" fname;
+     Pp_rewrite.rewrite is_current ocaml_version (Lexing.from_channel ic)
+--- a/test/lib/dune
++++ b/test/lib/dune
+@@ -6,7 +6,7 @@
+ 
+ (executable
+  (name outcometreePrinter)
+- (libraries reason)
++ (libraries reason compiler-libs.frontend)
+  (flags :standard -open StdLabels)
+  (modules outcometreePrinter))
+ 
+--- a/test/lib/outcometreePrinter.cppo.ml
++++ b/test/lib/outcometreePrinter.cppo.ml
+@@ -36,7 +36,12 @@ let main () =
+ #endif
+ 
+ #if OCAML_VERSION >= (5,3,0)
+-  Env.set_current_unit (Unit_info.make ~source_file:filename Impl modulename);
++  Env.set_current_unit
++    (Unit_info.make
++       ~source_file:filename
++       Impl
++       modulename
++       ~for_pack_prefix:Compilation_unit.Prefix.empty);
+ #else
+   Env.set_unit_name modulename;
+ #endif
+@@ -51,7 +56,12 @@ let main () =
+ #endif
+     Typemod.type_implementation
+ #if  OCAML_VERSION >= (5,3,0)
+-      (Unit_info.make ~source_file:modulename Impl modulename)
++      (Unit_info.make
++         ~source_file:modulename
++         Impl
++         modulename
++         ~for_pack_prefix:Compilation_unit.Prefix.empty)
++      (Compilation_unit.of_string modulename)
+ #elif OCAML_VERSION >= (5,2,0)
+       (Unit_info.make ~source_file:modulename modulename)
+ #else

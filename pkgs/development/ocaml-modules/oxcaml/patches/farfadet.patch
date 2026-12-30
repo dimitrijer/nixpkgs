@@ -1,0 +1,13 @@
+--- a/lib/farfadet.ml
++++ b/lib/farfadet.ml
+@@ -44,7 +44,9 @@ let bool    : _ t = fun encoder -> function
+ let substring           : _ sub = Faraday.write_string
+ let subbytes            : _ sub = Faraday.write_bytes
+ let subbigstring        : _ sub = Faraday.write_bigstring
+-let blitter length blit : _ sub = Faraday.write_gen ~length ~blit
++let blitter length blit : _ sub = fun t ?off ?len v ->
++  Faraday.write_gen t ~length:(fun _ -> length v)
++    ~blit:(fun _ ~src_off b ~dst_off ~len -> blit v ~src_off b ~dst_off ~len) ?off ?len v
+ 
+ let whole (a : _ sub) : _ t = a ?off:None ?len:None
+ let sub (a : _ sub)   : _ t = fun encoder ({off; len}, x) -> a ?off ?len encoder x
