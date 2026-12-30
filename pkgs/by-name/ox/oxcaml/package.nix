@@ -171,7 +171,6 @@ effectiveStdenv.mkDerivation {
     rm -f $out/bin/ocamlobjinfo.byte
     rm -f $out/bin/ocamlopt.byte
     rm -f $out/bin/ocamlprof
-    rm -f $out/lib/ocaml/expunge
   '';
 
   postFixup = ''
